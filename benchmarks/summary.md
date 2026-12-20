@@ -117,11 +117,24 @@
 32-bit 整数算术编码（量化 CDF=4096）端到端校验通过：128 物件 → `1,993 bits (250 B)`，比特级完全一致。
 PyTorch CPU 单线程串行推理 1,000 物件耗时：`TinyMLP` `128.56 ms/map`，`GRU(256,L2)` `306.11 ms/map`。
 
-## 7. BME1 单文件容器端到端落盘实测（`scripts/pack.py` + `scripts/verify.py`）
+## 7. C# / .NET 10 Reference Implementation 端到端落盘实测（`BeatmapEnc.Cli` + `ZstdSharp.Port 0.8.6`）
 
-| 配置 | 落盘字节 | 体积 (MiB) | 压缩比 (vs clean raw) | 打开耗时 | 校验结果 | `get_raw_cols(md5)` `p50 / p95 / p99` | Python 全解码 `p50 / p95` |
-|---|---:|---:|---:|---:|---|---|---|
-| `group_6fam`, `grp=64`, `exact_f64`, Aspire `fallback` (85) | 56,294,906 | 53.687 | 15.41× *(含回退)* | 0.022 s | 19,892+85 通过 (`err=0`) | 643.2 / 1095.1 / 1562.0 µs | 1369.6 / 3209.5 µs |
-| `group_pcol`, `grp=64`, `snap_1e4`, Aspire `reject` | 51,403,102 | **49.022** | **16.87×** | 0.020 s | 19,892 通过 (`err<=9.98e-5 px`) | **601.5 / 1070.0 / 1538.6 µs** | 1360.1 / 3278.5 µs |
+全部 7 组配置均通过 **19,892/19,892** 往返校验（`keep_converts` 额外校验 `SM/ST/tp.BeatLength/slider.Length` 位级 `DoubleToInt64Bits`、`kiai`、`Breaks`、`hs` 与 `edgeSounds`）。
+
+| 配置 | 落盘字节 | 体积 (MiB) | 压缩比 (vs clean raw) | Parse / Pack | 打开 | `MD5 → cols` `p50 / p95 / p99` | `MD5 → full C# decode` `p50 / p95 / p99` |
+|---|---:|---:|---:|---:|---:|---|---|
+| `PerMap`, `exact_f64`, reject | 59,912,491 | 57.137 | 14.48× | 19.38 / 4.02 s | 0.031 s | **9.6 / 24.4 / 43.2 µs** | **27.3 / 88.3 / 190.1 µs** |
+| `PerMap`, `keep_converts`, reject | 65,134,190 | 62.117 | 13.32× | 19.54 / 5.26 s | 0.037 s | **11.6 / 27.8 / 58.7 µs** | **33.2 / 98.2 / 269.5 µs** |
+| `Group6Fam`, `grp=64`, `exact_f64`, reject | 53,311,959 | 50.842 | 16.27× | 20.19 / 3.05 s | 0.032 s | 477.5 / 880.3 / 1438.7 µs | 506.4 / 930.1 / 1569.0 µs |
+| `GroupPcol`, `grp=64`, `exact_f64`, reject | 52,840,903 | 50.393 | 16.41× | 20.31 / 2.59 s | 0.034 s | 425.3 / 884.9 / 1259.9 µs | 453.3 / 957.4 / 1360.8 µs |
+| `GroupPcol`, `grp=64`, `snap_1e4`, reject | 51,408,676 | **49.027** | **16.87×** | 17.07 / **2.43 s** | 0.028 s | 365.9 / 727.9 / 1031.1 µs | 391.1 / 774.6 / 1072.1 µs |
+| `Group6Fam`, `grp=64`, `keep_converts`, fallback (85) | 60,584,228 | 57.778 | 14.32× *(含回退)* | 15.86 / 3.44 s | 0.035 s | 503.7 / 954.0 / 1537.5 µs | 532.0 / 1017.5 / 1570.8 µs |
+| `GroupPcol`, `grp=64`, `keep_converts`, reject | 57,026,243 | **54.384** | **15.21×** | 14.82 / 2.64 s | 0.028 s | 434.6 / 752.9 / 1095.8 µs | 462.4 / 801.5 / 1152.8 µs |
+
+真实 `g0v0` 转换器对齐验证（3,000 张随机 `mode 0` 谱面经 `OsuParser.ToOsuText()` 回喂 `osu.Game` `LegacyBeatmapDecoder`）：
+- `TaikoBeatmapConverter`: **0/3000** 差异
+- `CatchBeatmapConverter + CatchBeatmapProcessor (NM)`: **0/3000** 差异
+- `CatchBeatmapConverter + CatchBeatmapProcessor (HR)`: **0/3000** 差异
+- `ManiaBeatmapConverter`: **0/3000** 差异
 
 拒绝的 85 张 Aspire/异常谱面分布：`tp_extreme_bpm: 32`, `tp_bad_sv: 20`, `tp_bad_meter: 14`, `sl_bomb_pts: 11`, `mania_non_note: 4`, `sp_bad_dur: 3`, `sl_oob_anchor: 1`。

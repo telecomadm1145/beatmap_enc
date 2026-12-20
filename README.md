@@ -1,88 +1,80 @@
 # beatmap_enc
 
-针对 osu! 谱面（`.osu`）的**玩法等价列式压缩格式（SOAv2）与 MD5 检索容器（BME1）**研究与参考实现。
+针对 osu! 谱面（`.osu`）的**玩法等价列式压缩格式（SOAv2）与 MD5 检索容器（BME1）**，以 **C# / .NET 10** 作为参考实现（唯一外部依赖：`ZstdSharp.Port`）。
 
-- 丢弃非玩法内容（Storyboard、编辑器配置、配色、元数据、std 音效串、无操作绿线 TimingPoints）。
-- 拒绝 Aspire/异常谱面（也支持可选的原始 `zstd-15` 回退存储）。
-- 利用 `std / taiko / catch / mania` 各自真实解码规则压缩（对照 osu!lazer `BeatmapConverter`）。
-- 附带按 `16B MD5` 排序的二分检索索引（`22 B/map`），支持快速单图随机读取。
-- 在 `server-074-fixed.zip`（**19,977 张 / 873.81 MiB raw / 218.19 MiB zip**）上实现 **16.4×–17.2×** 压缩比（`exact_f64` **49.88–50.36 MiB**，`snap_1e4` **48.14–48.91 MiB**），并完成 **19,892/19,892 全量往返校验**。
+- 丢弃非玩法内容（Storyboard、编辑器配置、配色、元数据、无操作绿线 TimingPoints、原生模式下冗余音效串）。
+- 拒绝 Aspire/异常谱面（也支持 `--aspire fallback` 将原始 `.osu` 用 `zstd-15` 回退存储）。
+- 利用 `std / taiko / catch / mania` 各自真实解码规则压缩（对照 `g0v0` / osu!lazer `BeatmapConverter`）。
+- 支持 **`--keep-converts`**：精确保留跨模式转换（`mode 0 → taiko / catch NM+HR / mania`）及 `LegacyScoreSimulator` 所需的全部隐式依赖，**已在 3,000 张随机 `mode 0` 谱面上对真实 `g0v0` 转换器验证 0 差异**。详情见 [docs/CONVERSION_DEPENDENCIES.md](docs/CONVERSION_DEPENDENCIES.md)。
+- 附带按 `16B MD5` 排序的二分检索索引（`22 B/map`）。
 
 ---
 
-## 快速上手
+## 快速上手（C# / .NET 10）
 
 ```bash
-pip install -r requirements.txt
+dotnet build -c Release
 
-# 打包为 .bme 容器（默认：grp=64, 6-fam, exact_f64, 拒绝 Aspire）
-python scripts/pack.py path/to/server-074-fixed.zip out.bme
+# 默认核心模式（grp=64, 6-fam, exact_f64, 拒绝 Aspire）
+dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out.bme
 
-# 可选：启用 snap_1e4 (<1e-4 px)、逐列帧 (group_pcol) 及 Aspire 回退
-python scripts/pack.py path/to/server-074-fixed.zip out.bme \
-  --layout group_pcol --group-size 64 --snap-1e4 --aspire-mode fallback
+# 兼容全跨模式转换（std → taiko / catch / mania），带 Aspire 回退
+dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_kc.bme \
+  --layout group_pcol --group-size 64 --keep-converts --aspire fallback
 
-# 全量校验 + 3,000 次随机 MD5 检索基准测试
-python scripts/verify.py out.bme --zip path/to/server-074-fixed.zip
+# 极致压缩（snap_1e4, <1e-4 px）
+dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_s4.bme \
+  --layout group_pcol --group-size 64 --snap-1e4 --aspire reject
+
+# 全量校验 + 3,000 次随机 MD5 查询压测
+dotnet run --project src/BeatmapEnc.Cli -c Release -- verify out.bme --zip path/to/server-074-fixed.zip --queries 3000
 ```
 
-Python API：
+C# 库调用：
 
-```python
-from beatmap_enc import BeatmapArchive
+```csharp
+using BeatmapEnc;
 
-arch = BeatmapArchive("out.bme")
-res = arch.get("0123456789abcdef0123456789abcdef")
-# ("gameplay", (ver, mode, stack_len, (hp, cs, od, ar, sm, st), tps, objs))
-# 或 ("aspire_raw", raw_osu_bytes) / None
+using var archive = new BmeArchive("out.bme");
+byte[] md5 = Convert.FromHexString("0123456789abcdef0123456789abcdef");
+
+if (archive.TryGetGameplay(md5, out var beatmap))
+{
+    // 若需喂回 osu.Game LegacyBeatmapDecoder（如跨模式转换）：
+    string osuText = OsuParser.ToOsuText(beatmap!);
+}
+else if (archive.TryGetAspireRaw(md5, out var rawOsu))
+{
+    // --aspire fallback 模式下的原始字节
+}
 ```
 
 ---
 
-## 核心实测对比
+## C# Release 端到端实测数据
 
-数据集：`server-074-fixed.zip`（干净集 **19,892 张 / 827.10 MiB raw / 211.97 MiB zip**；拒绝 **85 张 Aspire**，原始 `46.70 MiB`，回退 `zstd-15` 仅 `2.85 MiB`）。完整数据见 [benchmarks/summary.md](benchmarks/summary.md) 与 [benchmarks/results.json](benchmarks/results.json)。
+数据集：`server-074-fixed.zip`（**19,977 张 / 873.81 MiB raw / 218.19 MiB zip**；干净集 **19,892 张 / 827.10 MiB raw / 211.97 MiB zip**；拒绝 **85 张 Aspire**，原始 `46.70 MiB`，回退 `zstd-15` 占 `2.85 MiB`）。全部配置均含 `0.417 MiB` MD5 排序索引并通过 **19,892/19,892** 往返校验。
 
-| 方案 | 语义级别 | 体积 (MiB) | 压缩比 (vs raw) | 单图 `zdec p50` | 备注 |
-|---|---|---:|---:|---:|---|
-| 原始 ZIP (`deflate-4`) | 字节级无损 | 218.19 | 4.00× | 104 µs | 19,977 张基线 |
-| `raw zstd-15+dict` | 字节级无损 | 167.09 | 5.23× | 38.7 µs | 最快字节级单图 |
-| `setgrp 256K zstd-15` | 字节级无损 | 161.31 | 5.42× | 208.4 µs | 按 BeatmapSet 分组 |
-| `solid lf zstd-19` | 字节级无损 | 147.87 | 5.91× | — | 全库下界 |
-| `SOAv2 per-map z15+dict` | `exact_f64` | 56.98 | 14.51× | **11.9 µs** | 含 MD5 索引；支持增量写入 |
-| `SOAv2 grp=64 6-fam z15` | `exact_f64` | **50.36** | **16.42×** | ~361 µs* | 含 MD5 索引；推荐默认 |
-| `SOAv2 grp=64 pcol z15` | `exact_f64` | **49.88** | **16.58×** | <361 µs* | 可按列按需解压 |
-| `SOAv2 grp=64 pcol z15` | `snap_1e4` | **48.53** *(落盘 49.02)* | **17.04×** *(16.87×)* | `p50=601.5 µs`* | 真实 `.bme` 端到端校验通过 |
-| `SOAv2 grp=256 pcol z15` | `snap_1e4` | **48.14** | **17.18×** | ~1.57 ms* | 冷归档极限 |
-| `SOAv2 + 神经 Hybrid` (估) | `exact_f64` / `snap_1e4` | ~46.3 / ~45.2 | ~17.9× / ~18.3× | 需定点批解 | 含 1.06 MiB int8 模型 + MD5 索引 |
+| 配置 | 落盘体积 (MiB) | 压缩比 (vs clean raw) | Pack | `MD5 → cols` `p50 / p95` | `MD5 → full decode` `p50 / p95` | 跨模式转换 |
+|---|---:|---:|---:|---|---|---|
+| `PerMap` `z15+dict`, `exact_f64` | 57.137 | 14.48× | 4.02 s | **9.6 / 24.4 µs** | **27.3 / 88.3 µs** | 不保证 |
+| `PerMap` `z15+dict`, `keep_converts` | 62.117 | 13.32× | 5.26 s | **11.6 / 27.8 µs** | **33.2 / 98.2 µs** | **100% (0/3000)** |
+| `Group6Fam` `grp=64`, `exact_f64` | 50.842 | 16.27× | 3.05 s | 477.5 / 880.3 µs | 506.4 / 930.1 µs | 不保证 |
+| `GroupPcol` `grp=64`, `exact_f64` | 50.393 | 16.41× | 2.59 s | 425.3 / 884.9 µs | 453.3 / 957.4 µs | 不保证 |
+| `GroupPcol` `grp=64`, `snap_1e4` | **49.027** | **16.87×** | **2.43 s** | 365.9 / 727.9 µs | 391.1 / 774.6 µs | 不保证 |
+| **`GroupPcol` `grp=64`, `keep_converts`** | **54.384** | **15.21×** | **2.64 s** | 434.6 / 752.9 µs | 462.4 / 801.5 µs | **100% (0/3000)** |
+| `Group6Fam` `grp=64`, `keep_converts`, `+85 aspire` | 57.778 | 14.32×* | 3.44 s | 503.7 / 954.0 µs | 532.0 / 1,017.5 µs | **100% (0/3000)** |
 
-*\* `group_pcol` (`grp=64`, `snap_1e4`, reject) 真实 `.bme` 落盘 **49.022 MiB**（含元数据帧与块表），打开 `0.020 s`，`get_raw_cols(md5)` `p50=601.5 µs / p95=1070.0 µs / p99=1538.6 µs`；`group_6fam` (`grp=64`, `exact_f64`, 含 85 张 Aspire 回退) 真实落盘 **53.687 MiB**，`p50=643.2 µs`。其余带 `*` 为内存 `1-frame` 解压基准。*
+*\* 含 `2.85 MiB` Aspire 原始回退。作为对比，字节级基线中 `raw zstd-15+dict` 为 **167.09 MiB**（`5.23×`），`setgrp 256K zstd-15` 为 **161.31 MiB**（`5.42×`），全库 `solid lf zstd-19` 为 **147.87 MiB**（`5.91×`）。*
 
----
+- **`--keep-converts` 净成本**：`GroupPcol grp=64` 上仅 **`+3.99 MiB`（`+7.9%`）**、解码仅多 **`+9 µs`**。
+- **真实 `g0v0` 转换器对齐测试**（3,000 张随机 `mode 0` 谱面）：
+  - `TaikoBeatmapConverter`: **0/3000 差异**
+  - `CatchBeatmapConverter + CatchBeatmapProcessor (NM)`: **0/3000 差异**
+  - `CatchBeatmapConverter + CatchBeatmapProcessor (HR)`: **0/3000 差异**
+  - `ManiaBeatmapConverter`: **0/3000 差异**
 
-## 编解码设计要点
-
-1. **TimingPoints 裁剪**：仅保留改变 BPM/`meter` 的红线和改变有效 SV 的绿线（去掉 **52.4%** 无操作绿线）。
-2. **红线分段 1/4 节拍网格**：时间戳按红线分段记录 `(dk, err)`，保持 **0 ms 精确整数往返**（省 `3.56 MiB`），彻底避免解码前不知道何时切红线的问题。
-3. **分模式规则**：
-   - **std (Mode 0)**：按 `dt` 分桶（`<=115ms`、`115..250ms`、`>250ms` 存绝对坐标）+ `cf_shift=2` 高低位拆面；Bezier 红点 1-bit 标记；`L` 滑条去共线点；滑条锚点二阶差分；支持 `exact_f64` 或 `snap_1e4` 节拍比例长度编码。
-   - **taiko (Mode 1)**：丢弃 `x, y` 与鼓条路径；`Hit` 仅存 2-bit (`kat`/`big`) 并用联合字节 `(kt*60 + dk)`（271.3 KiB / 985 张）。
-   - **catch (Mode 2)**：丢弃 `y`（`LegacyConvertedY` 仅编辑器用）；香蕉雨仅存 `(t, dur)`；`JuiceStream` 相对 `y - y_obj` 平移不变存储；保留 `format_version`（`< v8` 影响 `TickDistanceMultiplier`）。
-   - **mania (Mode 3)**：丢弃 `y / AR / StackLeniency / SM / ST`；`x` 折叠为列号，同时间戳打包和弦位掩码，LN 结束时间使用节拍网格编码（按列序对齐，确保与掩码解码一致）。
-4. **分组固实分帧**：同模式内按 32/64 张分组后，将同质列合并为 6 个帧（`group_6fam`）或逐列帧（`group_pcol`），避免 Zstd 在 128 KiB 块内混用 FSE/Huffman 表（`grp=64` 比 `1-frame` 再省 **2.99 MiB**）。
-5. **BME1 容器布局**：`[header 40B][optional zstd dict][sorted MD5 index 22B/map][group/frame offset tables][optional Aspire fallback table][zstd payloads]`。
-
----
-
-## 神经网络混合压缩实验（RTX 5060）
-
-`std (x, y)`（`21.05 MiB`）与 `std` 非红滑条锚点（`13.91 MiB`）合占核心体积的 **75.9%**。按 `BeatmapSetID` 严格 90/10 切分训练/验证（零同曲泄露），并在 CPU 上验证了 **32-bit 整数算术编码（量化 CDF=4096）**的比特级往返一致（128 物件 → 250 B）：
-
-- `HybridGRU(d192, L2)`（`0.59 MiB` int8，含 4 向翻转增强、上条滑条终点、下个 `dt`/`kind`）：`15.638 → 14.235 b/obj`（毛收益 `-1.89 MiB`，净收益 **`-1.30 MiB`**）。
-- `AnchorMLP(h256)`（`0.47 MiB` int8，已知 `ct/len/npts/prev`）：`15.039 → 12.551 b/anchor`（毛收益 `-2.30 MiB`，净收益 **`-1.83 MiB`**）。
-- 合计净省约 **`3.13 MiB`**（10× 语料规模时固定权重摊薄后收益更大）。
-
-实验复现脚本见 [scripts/neural_hybrid_probe.py](scripts/neural_hybrid_probe.py)。
+完整实验明细（消融、分列熵、16–256 张分组对比、神经网络 + 算术编码混合探针）见 [benchmarks/summary.md](benchmarks/summary.md) 与 [benchmarks/results.json](benchmarks/results.json)。
 
 ---
 
@@ -90,29 +82,33 @@ res = arch.get("0123456789abcdef0123456789abcdef")
 
 ```text
 beatmap_enc/
-├── beatmap_enc/
-│   ├── __init__.py
-│   ├── parser.py      # .osu 解析与 Aspire 过滤规则
-│   ├── primitives.py  # varint / zigzag 拆面 / bitpack / nibble / cf2
-│   ├── codec.py       # SOAv2 四模式编解码与往返校验
-│   └── container.py   # BME1 单文件容器与排序 MD5 索引读写
-├── scripts/
-│   ├── pack.py        # 打包 CLI
-│   ├── verify.py      # 校验与随机 MD5 压测 CLI
+├── BeatmapEnc.sln
+├── src/
+│   ├── BeatmapEnc/                # 核心 C# 类库（仅依赖 ZstdSharp.Port）
+│   │   ├── Beatmap.cs
+│   │   ├── OsuParser.cs           # .osu 解析、Aspire 过滤、keep_converts TP 裁剪、ToOsuText()
+│   │   ├── BitPrimitives.cs       # Span<byte> uvarint/svarint/zz1/zz2/bitpack/nibble/cf2
+│   │   ├── SoaV2Codec.cs          # SOAv2 四模式编解码与校验
+│   │   └── BmeContainer.cs        # BME1 单文件容器与排序 MD5 索引读写
+│   └── BeatmapEnc.Cli/
+│       └── Program.cs             # pack / verify CLI
+├── docs/
+│   └── CONVERSION_DEPENDENCIES.md # Taiko / Catch / Mania 转换隐式依赖逐行源码分析
+├── benchmarks/
+│   ├── summary.md
+│   └── results.json
+├── research/                      # 历史研究用 Python 实验脚本（基线、分模式探针、神经混合）
 │   ├── bench_baseline.py
 │   ├── probe_modes123.py
 │   └── neural_hybrid_probe.py
-├── benchmarks/
-│   ├── summary.md     # 完整中文实测报告
-│   └── results.json   # 结构化实测数据
-├── requirements.txt
 └── README.md
 ```
 
 ---
 
-## 注意事项
+## 选型建议
 
-- **Aspire/转换图**：默认模式为原生模式（`mode 0/1/2/3` 各自播放）。若要将 `mode 0` 谱面转换给 `taiko` 游玩，需注意 `TaikoBeatmapConverter` 依赖滑条 `edgeSounds` 与高精度 `distance`（`1e-2~1e-6`），不应开启 `snap_1e4` 或丢弃 `edgeSounds`。
-- **可选字段开销**（基于 `exact_f64 soa256 zstd-9`）：`+kiai` `+0.04 MiB`、`+breaks` `+0.07 MiB`、`+newCombo` `+0.80 MiB`、`+std_hitSound` `+2.31 MiB`。
-- **生产部署**：`SOAv2 (grp=64, 6-fam/pcol) + zstd-15` 无 ML 依赖、全库解压 < 0.2 s，推荐作为线上默认方案；神经网络分支适合冷归档或大规模语料（需定点/int8 推理确保跨平台 CDF 比特一致）。
+- **只要原生模式、追求最低延迟（< 30 µs）与 O(1) 增量写入**：`PerMap z15+dict`（**57.14 MiB**，`p50 = 27.3 µs`）。
+- **只要原生模式、追求最小体积**：`GroupPcol grp=64 snap_1e4`（**49.03 MiB**，`16.87×`，`p50 = 391 µs`）或 `exact_f64`（**50.39 MiB**，`16.41×`）。
+- **需要同时支持 `std → taiko / catch / mania` 跨模式转换**：**`GroupPcol grp=64 --keep-converts`**（**54.38 MiB**，`15.21×`，`p50 = 462 µs`）或 `PerMap --keep-converts`（**62.12 MiB**，`p50 = 33.2 µs`）。
+- **冷归档极限**：参考 `research/neural_hybrid_probe.py` 叠加 `HybridGRU` + `AnchorMLP` + rANS/AC 可在干净核心模式上再净省 ~`3.1 MiB`。

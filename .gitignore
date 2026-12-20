@@ -5,11 +5,12 @@
 *.pth
 *.onnx
 *.dict
+bin/
+obj/
 __pycache__/
 *.py[cod]
+.vs/
+.idea/
+.vscode/
 .pytest_cache/
-.venv/
-venv/
-dist/
-build/
-*.egg-info/
+TestResults/

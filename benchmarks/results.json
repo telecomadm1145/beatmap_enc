@@ -37,6 +37,22 @@
       "sl_oob_anchor": 1
     }
   },
+  "csharp_bme_container_end_to_end": [
+    { "layout": "PerMap", "group_size": 64, "snap_1e4": false, "keep_converts": false, "aspire_mode": "reject", "total_bytes": 59912491, "total_mib": 57.137, "ratio_clean_vs_raw": 14.476, "parse_s": 19.381, "pack_s": 4.016, "open_s": 0.031, "verify_s": 12.10, "cols_p50_us": 9.6, "cols_p95_us": 24.4, "cols_p99_us": 43.2, "full_p50_us": 27.3, "full_p95_us": 88.3, "full_p99_us": 190.1 },
+    { "layout": "PerMap", "group_size": 64, "snap_1e4": false, "keep_converts": true, "aspire_mode": "reject", "total_bytes": 65134190, "total_mib": 62.117, "ratio_clean_vs_raw": 13.315, "parse_s": 19.542, "pack_s": 5.261, "open_s": 0.037, "verify_s": 14.68, "cols_p50_us": 11.6, "cols_p95_us": 27.8, "cols_p99_us": 58.7, "full_p50_us": 33.2, "full_p95_us": 98.2, "full_p99_us": 269.5 },
+    { "layout": "Group6Fam", "group_size": 64, "snap_1e4": false, "keep_converts": false, "aspire_mode": "reject", "total_bytes": 53311959, "total_mib": 50.842, "ratio_clean_vs_raw": 16.268, "parse_s": 20.192, "pack_s": 3.054, "open_s": 0.032, "verify_s": 24.64, "cols_p50_us": 477.5, "cols_p95_us": 880.3, "cols_p99_us": 1438.7, "full_p50_us": 506.4, "full_p95_us": 930.1, "full_p99_us": 1569.0 },
+    { "layout": "GroupPcol", "group_size": 64, "snap_1e4": false, "keep_converts": false, "aspire_mode": "reject", "total_bytes": 52840903, "total_mib": 50.393, "ratio_clean_vs_raw": 16.413, "parse_s": 20.313, "pack_s": 2.593, "open_s": 0.034, "verify_s": 21.40, "cols_p50_us": 425.3, "cols_p95_us": 884.9, "cols_p99_us": 1259.9, "full_p50_us": 453.3, "full_p95_us": 957.4, "full_p99_us": 1360.8 },
+    { "layout": "GroupPcol", "group_size": 64, "snap_1e4": true, "keep_converts": false, "aspire_mode": "reject", "total_bytes": 51408676, "total_mib": 49.027, "ratio_clean_vs_raw": 16.870, "parse_s": 17.069, "pack_s": 2.434, "open_s": 0.028, "verify_s": 19.37, "cols_p50_us": 365.9, "cols_p95_us": 727.9, "cols_p99_us": 1031.1, "full_p50_us": 391.1, "full_p95_us": 774.6, "full_p99_us": 1072.1 },
+    { "layout": "Group6Fam", "group_size": 64, "snap_1e4": false, "keep_converts": true, "aspire_mode": "fallback", "n_aspire": 85, "total_bytes": 60584228, "total_mib": 57.778, "ratio_clean_vs_raw": 14.315, "parse_s": 15.859, "pack_s": 3.444, "open_s": 0.035, "verify_s": 23.60, "cols_p50_us": 503.7, "cols_p95_us": 954.0, "cols_p99_us": 1537.5, "full_p50_us": 532.0, "full_p95_us": 1017.5, "full_p99_us": 1570.8 },
+    { "layout": "GroupPcol", "group_size": 64, "snap_1e4": false, "keep_converts": true, "aspire_mode": "reject", "total_bytes": 57026243, "total_mib": 54.384, "ratio_clean_vs_raw": 15.208, "parse_s": 14.823, "pack_s": 2.639, "open_s": 0.028, "verify_s": 20.14, "cols_p50_us": 434.6, "cols_p95_us": 752.9, "cols_p99_us": 1095.8, "full_p50_us": 462.4, "full_p95_us": 801.5, "full_p99_us": 1152.8 }
+  ],
+  "g0v0_converter_alignment": {
+    "sample_mode0_maps": 3000,
+    "taiko_fails": 0,
+    "catch_nm_fails": 0,
+    "catch_hr_fails": 0,
+    "mania_fails": 0
+  },
   "bme_container_end_to_end": [
     {
       "layout": "group_6fam",
