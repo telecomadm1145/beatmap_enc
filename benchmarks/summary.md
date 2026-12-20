@@ -112,12 +112,39 @@
 | `GRU(d256,L2)` | `std (x, y)` | 998,178 | 0.95 MiB | 14.537 b/obj | -1.48 MiB | **-0.53 MiB** |
 | `CausalTF(d256,L4)` | `std (x, y)` | 3,708,850 | 3.54 MiB | 13.971 b/obj | -2.25 MiB | +1.29 MiB |
 | `HybridGRU(d192,L2)+aug+ctx` | `std (x, y)` | 618,682 | 0.59 MiB | 14.235 b/obj | -1.89 MiB | **-1.30 MiB** |
+| `CompactCFGRU(d128,L2)` (粗细因子分解+真滑条尾) | `std (x, y)` | 250,626 | **0.24 MiB** | **14.000 b/obj** | **-2.20 MiB** | **-1.96 MiB** |
+| `CompactCFGRU(d256,L2)` (粗细因子分解+真滑条尾) | `std (x, y)` | 815,618 | 0.78 MiB | **13.709 b/obj** | **-2.60 MiB** | **-1.82 MiB** |
 | `AnchorMLP(h256)+flip` | `std` 锚点 | 490,562 | 0.47 MiB | 12.551 b/anchor | -2.30 MiB | **-1.83 MiB** |
 
 32-bit 整数算术编码（量化 CDF=4096）端到端校验通过：128 物件 → `1,993 bits (250 B)`，比特级完全一致。
 PyTorch CPU 单线程串行推理 1,000 物件耗时：`TinyMLP` `128.56 ms/map`，`GRU(256,L2)` `306.11 ms/map`。
 
-## 7. C# / .NET 10 Reference Implementation 端到端落盘实测（`BeatmapEnc.Cli` + `ZstdSharp.Port 0.8.6`）
+*注：纯经典零权重 `SOAv3` CABAC 在 `std` 滑条锚点上通过同图 `D4-256 LRU` + `L(1)` 八分圆壳 + `P(2)` 圆弧矢高与 Paeth 旋转取得 `11.01 MiB`，已超越 `AnchorMLP(h256)` 净体积（`12.07 MiB`）；在 `std (x, y)` 上取得 `19.46 MiB`（`14.504 b/obj`），已逼近 `CompactCFGRU(d128, L2)`（净 `19.09 MiB`）。*
+
+## 7. C# / .NET 10 Reference Implementation 端到端落盘实测
+
+### 7.1 SOAv3 / BME2（CABAC + D4-LZ77 + 滑条几何预测 + 原生 Brotli-11 / Zstd）
+
+全部配置均含 `0.417 MiB` MD5 排序索引 + `~11.5 KiB` 静态先验表，均通过 **19,892/19,892** 往返校验（`exact_f64` 与 `keep_converts` `max_slider_len_err = 0.000E+000 px`，`snap_1e4` `max_slider_len_err = 9.925E-005 px`）。
+
+| 配置 | 落盘字节 | 体积 (MiB) | 压缩比 (vs clean raw) | Parse / Pack | 打开 | `MD5 → full C# decode` `p50 / p95 / p99` |
+|---|---:|---:|---:|---:|---:|---|
+| `PerMap`, `brotli-11`, `exact_f64`, reject | 48,799,378 | **46.539** | **17.77×** | 17.08 / 6.41 s | 0.029 s | **336.8 / 1256.0 / 2179.0 µs** |
+| `GroupPcol`, `zstd-15`, `grp=64`, `exact_f64`, reject | 46,071,627 | **43.937** | **18.83×** | 18.38 / **4.05 s** | 0.028 s | **441.2 / 1358.0 / 2395.1 µs** |
+| `GroupPcol`, `brotli-11`, `grp=64`, `exact_f64`, reject | 45,857,521 | **43.733** | **18.91×** | 19.11 / 6.84 s | 0.026 s | 595.9 / 1339.7 / 2131.1 µs |
+| `GroupPcol`, `brotli-11`, `grp=256`, `exact_f64`, reject | 45,283,811 | **43.186** | **19.15×** | 15.80 / 6.76 s | 0.025 s | 1028.4 / 3040.1 / 4484.4 µs |
+| `GroupPcol`, `brotli-11`, `grp=256`, `snap_1e4`, reject | 44,701,167 | **42.630** | **19.40×** | 15.57 / 6.49 s | 0.025 s | 1192.8 / 3756.5 / 5616.1 µs |
+| `GroupPcol`, `brotli-11`, `grp=64`, `keep_converts`, reject | 49,269,378 | **46.987** | **17.60×** | 18.18 / 5.41 s | 0.037 s | 731.7 / 1868.7 / 2799.4 µs |
+| `GroupPcol`, `brotli-11`, `grp=256`, `keep_converts`, reject | 48,560,553 | **46.311** | **17.86×** | 18.21 / 6.78 s | 0.027 s | 1229.8 / 3655.5 / 5354.2 µs |
+| `GroupPcol`, `brotli-11`, `grp=64`, `keep_converts`, fallback (85) | 51,621,395 | **49.230** | **16.80×** *(含回退)* | 18.73 / 12.93 s | 0.030 s | 711.8 / 1619.5 / 2708.7 µs |
+
+真实 `g0v0` 转换器对齐验证（3,000 张随机 `mode 0` 谱面直接从 `BME2` `keep_converts` 归档解码并经 `OsuParser.ToOsuText()` 回喂 `osu.Game` `LegacyBeatmapDecoder`）：
+- `TaikoBeatmapConverter`: **0/3000** 差异
+- `CatchBeatmapConverter + CatchBeatmapProcessor (NM)`: **0/3000** 差异
+- `CatchBeatmapConverter + CatchBeatmapProcessor (HR)`: **0/3000** 差异
+- `ManiaBeatmapConverter`: **0/3000** 差异
+
+### 7.2 SOAv2 / BME1（历史基线，`ZstdSharp.Port 0.8.6`）
 
 全部 7 组配置均通过 **19,892/19,892** 往返校验（`keep_converts` 额外校验 `SM/ST/tp.BeatLength/slider.Length` 位级 `DoubleToInt64Bits`、`kiai`、`Breaks`、`hs` 与 `edgeSounds`）。
 

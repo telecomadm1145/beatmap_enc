@@ -1,0 +1,786 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Numerics;
+using ZstdSharp;
+
+namespace BeatmapEnc;
+
+public enum BmeBackend : byte
+{
+    Zstd = 0,
+    Brotli = 1,
+}
+
+public readonly record struct BmeV2Stats(
+    string Path,
+    BmeLayout Layout,
+    BmeBackend Backend,
+    int Quality,
+    int GroupSize,
+    bool Snap1e4,
+    bool KeepConverts,
+    bool GroupCabac,
+    int MapCount,
+    int GroupCount,
+    int AspireCount,
+    int PriorBytes,
+    int Md5IndexBytes,
+    int TableBytes,
+    long PayloadBytes,
+    long TotalBytes);
+
+/// <summary>
+/// BME2 single-file MD5-indexed container for SOAv3:
+/// - Supports Zstd or native .NET 10 Brotli-11 for non-CABAC columns
+/// - Stores corpus-trained CabacPrior (~10-15 KiB compressed) once in header
+/// - Stores std_cabac RAW (already Shannon-optimal range-coded bits):
+///   - PerMapCabac (default): O(1) zero-decompression slice of just the requested map's CABAC stream
+///   - GroupCabac (--group-cabac): shared adapting CABAC + same-BeatmapSetId D4-LRU across 64-map group
+/// </summary>
+public sealed class BmeV2Archive : IDisposable
+{
+    private static readonly byte[] Magic = "BME2"u8.ToArray();
+    private const int HeaderSize = 40;
+
+    private readonly byte[] _data;
+    private readonly int _dataOff;
+    private readonly CabacPrior _prior;
+    private readonly byte[] _md5s;
+    private readonly uint[] _locGid;
+    private readonly ushort[] _locSlot;
+    private readonly uint[] _grpFidx;
+    private readonly ulong[] _frameOffs;
+    private readonly byte[] _aspMd5s;
+    private readonly ulong[] _aspOffs;
+    private readonly uint[] _aspLens;
+    private readonly ThreadLocal<Decompressor>? _zdec;
+
+    public BmeLayout Layout { get; }
+    public BmeBackend Backend { get; }
+    public bool Snap1e4 { get; }
+    public bool KeepConverts { get; }
+    public bool GroupCabac { get; }
+    public int GroupSize { get; }
+    public int MapCount { get; }
+    public int GroupCount { get; }
+    public int AspireCount { get; }
+
+    public BmeV2Archive(string path)
+    {
+        _data = File.ReadAllBytes(path);
+        ReadOnlySpan<byte> h = _data.AsSpan(0, HeaderSize);
+        if (!h[..4].SequenceEqual(Magic))
+            throw new InvalidDataException("Invalid BME2 magic header.");
+
+        Layout = (BmeLayout)h[4];
+        byte flags = h[5];
+        Snap1e4 = (flags & 1) != 0;
+        bool hasPrior = (flags & 2) != 0;
+        KeepConverts = (flags & 4) != 0;
+        Backend = (flags & 8) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
+        GroupCabac = (flags & 16) != 0;
+        GroupSize = BinaryPrimitives.ReadUInt16LittleEndian(h[6..]);
+        MapCount = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[8..]);
+        GroupCount = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[12..]);
+        AspireCount = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[16..]);
+        int priorLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[20..]);
+        int idxOff = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[24..]);
+        int blkOff = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[28..]);
+        int aspOff = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[32..]);
+        _dataOff = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[36..]);
+
+        if (Backend == BmeBackend.Zstd || AspireCount > 0)
+            _zdec = new ThreadLocal<Decompressor>(() => new Decompressor());
+
+        if (hasPrior && priorLen > 0)
+        {
+            byte[] rawPrior = DecompressBrotli(_data.AsSpan(HeaderSize, priorLen));
+            _prior = new CabacPrior(rawPrior);
+        }
+        else
+        {
+            _prior = new CabacPrior();
+        }
+
+        _md5s = new byte[MapCount * 16];
+        _locGid = new uint[MapCount];
+        _locSlot = new ushort[MapCount];
+        int p = idxOff;
+        for (int i = 0; i < MapCount; i++)
+        {
+            Buffer.BlockCopy(_data, p, _md5s, i * 16, 16);
+            _locGid[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(p + 16));
+            _locSlot[i] = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(p + 20));
+            p += 22;
+        }
+
+        int bp = blkOff;
+        int nFrames;
+        if (Layout != BmeLayout.PerMap)
+        {
+            _grpFidx = new uint[GroupCount + 1];
+            for (int i = 0; i < _grpFidx.Length; i++)
+            {
+                _grpFidx[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(bp));
+                bp += 4;
+            }
+            nFrames = (int)_grpFidx[^1];
+        }
+        else
+        {
+            _grpFidx = [];
+            nFrames = GroupCount;
+        }
+
+        _frameOffs = new ulong[nFrames + 1];
+        for (int i = 0; i < _frameOffs.Length; i++)
+        {
+            _frameOffs[i] = BinaryPrimitives.ReadUInt64LittleEndian(_data.AsSpan(bp));
+            bp += 8;
+        }
+
+        _aspMd5s = new byte[AspireCount * 16];
+        _aspOffs = new ulong[AspireCount];
+        _aspLens = new uint[AspireCount];
+        int ap = aspOff;
+        for (int i = 0; i < AspireCount; i++)
+        {
+            Buffer.BlockCopy(_data, ap, _aspMd5s, i * 16, 16);
+            _aspOffs[i] = BinaryPrimitives.ReadUInt64LittleEndian(_data.AsSpan(ap + 16));
+            _aspLens[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(ap + 24));
+            ap += 28;
+        }
+    }
+
+    public byte[] GetIndexedMd5(int i) => _md5s.AsSpan(i * 16, 16).ToArray();
+
+    private static int BinarySearchMd5(byte[] table, int count, ReadOnlySpan<byte> key)
+    {
+        int lo = 0, hi = count - 1;
+        while (lo <= hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            int cmp = table.AsSpan(mid * 16, 16).SequenceCompareTo(key);
+            if (cmp == 0) return mid;
+            if (cmp < 0) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return -1;
+    }
+
+    private static byte[] CompressBrotli(ReadOnlySpan<byte> raw, int quality)
+    {
+        int maxLen = BrotliEncoder.GetMaxCompressedLength(raw.Length) + 16;
+        byte[] tmp = new byte[4 + maxLen];
+        BinaryPrimitives.WriteInt32LittleEndian(tmp, raw.Length);
+        if (!BrotliEncoder.TryCompress(raw, tmp.AsSpan(4), out int written, quality, window: 22))
+        {
+            // Fallback to stream if somehow larger
+            using var ms = new MemoryStream(raw.Length + 64);
+            Span<byte> lenB = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(lenB, raw.Length);
+            ms.Write(lenB);
+            using (var bs = new BrotliStream(ms, new BrotliCompressionOptions { Quality = quality }, leaveOpen: true))
+                bs.Write(raw);
+            return ms.ToArray();
+        }
+        byte[] res = new byte[4 + written];
+        Buffer.BlockCopy(tmp, 0, res, 0, res.Length);
+        return res;
+    }
+
+    private static byte[] DecompressBrotli(ReadOnlySpan<byte> comp)
+    {
+        int rawLen = BinaryPrimitives.ReadInt32LittleEndian(comp);
+        if (rawLen == 0) return [];
+        byte[] dst = new byte[rawLen];
+        if (!BrotliDecoder.TryDecompress(comp[4..], dst, out int written) || written != rawLen)
+            throw new InvalidDataException("Brotli decompression failed.");
+        return dst;
+    }
+
+    private ReadOnlySpan<byte> FrameSpan(int fi)
+    {
+        int s = _dataOff + (int)_frameOffs[fi];
+        int len = (int)(_frameOffs[fi + 1] - _frameOffs[fi]);
+        return _data.AsSpan(s, len);
+    }
+
+    private byte[] DecompressFrame(int fi)
+    {
+        var sp = FrameSpan(fi);
+        return Backend == BmeBackend.Brotli ? DecompressBrotli(sp) : _zdec!.Value!.Unwrap(sp).ToArray();
+    }
+
+    public bool TryGetGameplay(ReadOnlySpan<byte> md5, out DecodedBeatmap? beatmap)
+    {
+        int j = BinarySearchMd5(_md5s, MapCount, md5);
+        if (j < 0) { beatmap = null; return false; }
+        int gid = (int)_locGid[j];
+        int slot = _locSlot[j];
+
+        if (Layout == BmeLayout.PerMap)
+        {
+            ReadOnlySpan<byte> frame = FrameSpan(gid);
+            int cabacLen = BinaryPrimitives.ReadInt32LittleEndian(frame);
+            int compLen = frame.Length - 4 - cabacLen;
+            var compSpan = frame.Slice(4, compLen);
+            byte[] baseBuf = Backend == BmeBackend.Brotli ? DecompressBrotli(compSpan) : _zdec!.Value!.Unwrap(compSpan).ToArray();
+            var cols = UnpackSingleFrame(baseBuf);
+            if (cabacLen > 0)
+                cols["std_cabac"] = frame.Slice(4 + compLen, cabacLen).ToArray();
+            beatmap = SoaV3Codec.Decode(cols, _prior);
+            return true;
+        }
+
+        int f0 = (int)_grpFidx[gid];
+        byte[] metaBuf = DecompressFrame(f0);
+        int mp = 0;
+        int nm = (int)BitPrimitives.ReadUvar(metaBuf, ref mp);
+        byte grpFlags = metaBuf[mp++];
+        bool isGrpCabac = (grpFlags & 1) != 0;
+        ulong present = BinaryPrimitives.ReadUInt64LittleEndian(metaBuf.AsSpan(mp)); mp += 8;
+
+        int[]? setIds = null;
+        if (isGrpCabac)
+        {
+            setIds = new int[nm];
+            for (int k = 0; k < nm; k++)
+                setIds[k] = (int)BitPrimitives.ReadSvar(metaBuf, ref mp);
+        }
+
+        if (!isGrpCabac)
+        {
+            var colMeta = ReadColMetaSingle(metaBuf, ref mp, nm, slot, present);
+            var cols = new Dictionary<string, byte[]>(colMeta.Count);
+            for (int ci = 0; ci < colMeta.Count; ci++)
+            {
+                var (name, off, ln) = colMeta[ci];
+                if (ln > 0)
+                {
+                    if (name == "std_cabac")
+                    {
+                        // O(1) direct slice from raw frame — ZERO decompression of the other 63 maps!
+                        cols[name] = FrameSpan(f0 + 1 + ci).Slice(off, ln).ToArray();
+                    }
+                    else
+                    {
+                        byte[] fbuf = DecompressFrame(f0 + 1 + ci);
+                        cols[name] = fbuf.AsSpan(off, ln).ToArray();
+                    }
+                }
+            }
+            beatmap = SoaV3Codec.Decode(cols, _prior);
+            return true;
+        }
+        else
+        {
+            // GroupCabac mode: decode slots 0..slot sequentially sharing StdCabacState & D4-LRU!
+            var colTables = ReadColMetaAll(metaBuf, ref mp, nm, present);
+            int nCols = colTables.Count;
+            byte[][] decompCols = new byte[nCols][];
+            int cabacFrameIdx = -1;
+            for (int ci = 0; ci < nCols; ci++)
+            {
+                if (colTables[ci].Name == "std_cabac") cabacFrameIdx = f0 + 1 + ci;
+                else decompCols[ci] = DecompressFrame(f0 + 1 + ci);
+            }
+
+            var st = new SoaV3Codec.StdCabacState(_prior);
+            var dec = new BinaryRangeDecoder(FrameSpan(cabacFrameIdx));
+            DecodedBeatmap? target = null;
+            for (int k = 0; k <= slot; k++)
+            {
+                var colsK = new Dictionary<string, byte[]>(nCols);
+                for (int ci = 0; ci < nCols; ci++)
+                {
+                    var (name, offs, lens) = colTables[ci];
+                    if (name == "std_cabac") continue;
+                    int ln = lens[k];
+                    if (ln > 0) colsK[name] = decompCols[ci].AsSpan(offs[k], ln).ToArray();
+                }
+                var bmK = SoaV3Codec.DecodeStdHeaderAndTiming(colsK, out int nObjK, out int[] segNK, out var reds,
+                    out int snapDK, out byte[] slLk, out byte[] slLf, out int[] spDurs);
+                st.DecodeMapFull(bmK, nObjK, segNK, reds, snapDK, slLk, slLf, spDurs, bmK.SliderMultiplier,
+                    bmK.KeepConverts, setIds![k], ref dec, shareLruSameSet: true);
+                if (k == slot) target = bmK;
+            }
+            beatmap = target;
+            return true;
+        }
+    }
+
+    public bool TryGetAspireRaw(ReadOnlySpan<byte> md5, out byte[]? rawOsu)
+    {
+        if (AspireCount == 0) { rawOsu = null; return false; }
+        int j = BinarySearchMd5(_aspMd5s, AspireCount, md5);
+        if (j < 0) { rawOsu = null; return false; }
+        int s = _dataOff + (int)_aspOffs[j];
+        var sp = _data.AsSpan(s, (int)_aspLens[j]);
+        rawOsu = Backend == BmeBackend.Brotli ? DecompressBrotli(sp) : _zdec!.Value!.Unwrap(sp).ToArray();
+        return true;
+    }
+
+    public void Dispose() => _zdec?.Dispose();
+
+    private static List<(string Name, int Off, int Len)> ReadColMetaSingle(
+        ReadOnlySpan<byte> buf, ref int pos, int nm, int slot, ulong present)
+    {
+        var meta = new List<(string, int, int)>();
+        ulong bits = present;
+        while (bits != 0)
+        {
+            ulong lsb = bits & (~bits + 1);
+            int ci = BitOperations.TrailingZeroCount(lsb);
+            bits ^= lsb;
+            int off = 0, ln = 0;
+            for (int k = 0; k < nm; k++)
+            {
+                int v = (int)BitPrimitives.ReadUvar(buf, ref pos);
+                if (k < slot) off += v;
+                else if (k == slot) ln = v;
+            }
+            meta.Add((SoaV3Codec.ColNames[ci], off, ln));
+        }
+        return meta;
+    }
+
+    private static List<(string Name, int[] Offs, int[] Lens)> ReadColMetaAll(
+        ReadOnlySpan<byte> buf, ref int pos, int nm, ulong present)
+    {
+        var list = new List<(string, int[], int[])>();
+        ulong bits = present;
+        while (bits != 0)
+        {
+            ulong lsb = bits & (~bits + 1);
+            int ci = BitOperations.TrailingZeroCount(lsb);
+            bits ^= lsb;
+            int[] offs = new int[nm];
+            int[] lens = new int[nm];
+            int cur = 0;
+            for (int k = 0; k < nm; k++)
+            {
+                int v = (int)BitPrimitives.ReadUvar(buf, ref pos);
+                offs[k] = cur;
+                lens[k] = v;
+                cur += v;
+            }
+            list.Add((SoaV3Codec.ColNames[ci], offs, lens));
+        }
+        return list;
+    }
+
+    private static byte[] PackSingleFrame(Dictionary<string, byte[]> cols, out byte[]? cabac)
+    {
+        cols.TryGetValue("std_cabac", out cabac);
+        ulong present = 0;
+        var hdr = new List<byte>(64);
+        hdr.AddRange(stackalloc byte[8]);
+        var body = new List<byte>();
+        for (int i = 0; i < SoaV3Codec.ColNames.Length; i++)
+        {
+            string name = SoaV3Codec.ColNames[i];
+            if (name == "std_cabac") continue;
+            if (cols.TryGetValue(name, out var d) && d.Length > 0)
+            {
+                present |= 1UL << i;
+                BitPrimitives.WriteUvar(hdr, (uint)d.Length);
+                body.AddRange(d);
+            }
+        }
+        byte[] res = new byte[hdr.Count + body.Count];
+        hdr.CopyTo(res, 0);
+        BinaryPrimitives.WriteUInt64LittleEndian(res, present);
+        body.CopyTo(res, hdr.Count);
+        return res;
+    }
+
+    private static Dictionary<string, byte[]> UnpackSingleFrame(byte[] buf)
+    {
+        ulong present = BinaryPrimitives.ReadUInt64LittleEndian(buf);
+        int pos = 8;
+        var names = new List<string>();
+        var lens = new List<int>();
+        ulong bits = present;
+        while (bits != 0)
+        {
+            ulong lsb = bits & (~bits + 1);
+            int ci = BitOperations.TrailingZeroCount(lsb);
+            bits ^= lsb;
+            names.Add(SoaV3Codec.ColNames[ci]);
+            lens.Add((int)BitPrimitives.ReadUvar(buf, ref pos));
+        }
+        var cols = new Dictionary<string, byte[]>(names.Count + 1);
+        for (int i = 0; i < names.Count; i++)
+        {
+            cols[names[i]] = buf.AsSpan(pos, lens[i]).ToArray();
+            pos += lens[i];
+        }
+        return cols;
+    }
+
+    private static byte[][] CompressFrames(List<(byte[] Data, bool Raw)> items, BmeBackend backend, int quality)
+    {
+        byte[][] outArr = new byte[items.Count][];
+        if (items.Count == 0) return outArr;
+        if (backend == BmeBackend.Brotli)
+        {
+            Parallel.For(0, items.Count, i =>
+            {
+                outArr[i] = items[i].Raw ? items[i].Data : CompressBrotli(items[i].Data, quality);
+            });
+            return outArr;
+        }
+        using var comp = new ThreadLocal<Compressor>(() => new Compressor(quality));
+        Parallel.For(0, items.Count, i =>
+        {
+            outArr[i] = items[i].Raw ? items[i].Data : comp.Value!.Wrap(items[i].Data).ToArray();
+        });
+        return outArr;
+    }
+
+    public static BmeV2Stats Write(
+        string outPath,
+        List<(byte[] Md5, ParsedBeatmap Bm)> entries,
+        BmeLayout layout = BmeLayout.GroupPcol,
+        BmeBackend backend = BmeBackend.Brotli,
+        int quality = 11,
+        int groupSize = 64,
+        bool snap1e4 = false,
+        bool keepConverts = false,
+        bool groupCabac = false,
+        List<(byte[] Md5, byte[] Raw)>? aspireFallback = null)
+    {
+        if (keepConverts && snap1e4)
+            throw new ArgumentException("keepConverts requires exact_f64 (snap1e4 must be false).");
+        if (layout == BmeLayout.PerMap && groupCabac)
+            throw new ArgumentException("groupCabac requires GroupPcol layout.");
+
+        // Sort by (Mode, Mode==3 ? KeyCount : 0, BeatmapSetId, BeatmapId)
+        entries.Sort((a, b) =>
+        {
+            int c = a.Bm.Mode.CompareTo(b.Bm.Mode);
+            if (c != 0) return c;
+            if (a.Bm.Mode == 3)
+            {
+                c = a.Bm.KeyCount.CompareTo(b.Bm.KeyCount);
+                if (c != 0) return c;
+            }
+            c = a.Bm.BeatmapSetId.CompareTo(b.Bm.BeatmapSetId);
+            return c != 0 ? c : a.Bm.BeatmapId.CompareTo(b.Bm.BeatmapId);
+        });
+
+        int nMaps = entries.Count;
+        var colList = new Dictionary<string, byte[]>[nMaps];
+        var stdPreps = new SoaV3Codec.StdPrep?[nMaps];
+
+        // Stage 1: Encode all non-CABAC columns in parallel
+        Parallel.For(0, nMaps, i =>
+        {
+            colList[i] = SoaV3Codec.EncodeBase(entries[i].Bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+            stdPreps[i] = prep;
+        });
+
+        // Stage 2: Train static CabacPrior on Mode 0 maps (fast parallel count pass over up to 4,000 maps!)
+        var stdIndices = new List<int>(nMaps);
+        for (int i = 0; i < nMaps; i++) if (stdPreps[i].HasValue) stdIndices.Add(i);
+
+        byte[] priorComp = [];
+        CabacPrior prior;
+        if (stdIndices.Count > 0)
+        {
+            int step = Math.Max(1, stdIndices.Count / 4000);
+            var sampleIdx = new List<int>(4000);
+            for (int k = 0; k < stdIndices.Count; k += step) sampleIdx.Add(stdIndices[k]);
+
+            long[] totOnes = new long[CabacPrior.NumContexts];
+            long[] totCnts = new long[CabacPrior.NumContexts];
+            object mergeLock = new();
+            var neutral = new CabacPrior();
+
+            Parallel.For(0, sampleIdx.Count,
+                () => (Ones: new long[CabacPrior.NumContexts], Cnts: new long[CabacPrior.NumContexts]),
+                (k, _, local) =>
+                {
+                    var st = new SoaV3Codec.StdCabacState(neutral, local.Ones, local.Cnts);
+                    st.EncodeMap(stdPreps[sampleIdx[k]]!.Value, null, shareLruSameSet: false);
+                    return local;
+                },
+                local =>
+                {
+                    lock (mergeLock)
+                    {
+                        for (int c = 0; c < CabacPrior.NumContexts; c++)
+                        {
+                            totOnes[c] += local.Ones[c];
+                            totCnts[c] += local.Cnts[c];
+                        }
+                    }
+                });
+
+            byte[] qPrior = CabacPrior.BuildQuantized(totOnes, totCnts);
+            prior = new CabacPrior(qPrior);
+            priorComp = CompressBrotli(qPrior, 11);
+        }
+        else
+        {
+            prior = new CabacPrior();
+        }
+
+        // Stage 3: Encode Mode 0 CABAC (either PerMapCabac in parallel, or GroupCabac per 64-map group!)
+        uint[] locGid = new uint[nMaps];
+        ushort[] locSlot = new ushort[nMaps];
+        var grpCounts = new List<int>();
+        var rawFrames = new List<(byte[] Data, bool Raw)>();
+
+        if (!groupCabac)
+        {
+            Parallel.For(0, stdIndices.Count, k =>
+            {
+                int i = stdIndices[k];
+                var prep = stdPreps[i]!.Value;
+                var st = new SoaV3Codec.StdCabacState(prior);
+                var enc = new BinaryRangeEncoder(Math.Max(256, prep.Bm.HitObjects.Count * 3));
+                st.EncodeMap(prep, enc, shareLruSameSet: false);
+                colList[i]["std_cabac"] = enc.Finish();
+            });
+        }
+
+        if (layout == BmeLayout.PerMap)
+        {
+            byte[][] pmFrames = new byte[nMaps][];
+            if (backend == BmeBackend.Brotli)
+            {
+                Parallel.For(0, nMaps, i =>
+                {
+                    byte[] baseRaw = PackSingleFrame(colList[i], out byte[]? cabac);
+                    byte[] baseComp = CompressBrotli(baseRaw, quality);
+                    int cabLen = cabac?.Length ?? 0;
+                    byte[] f = new byte[4 + baseComp.Length + cabLen];
+                    BinaryPrimitives.WriteInt32LittleEndian(f, cabLen);
+                    Buffer.BlockCopy(baseComp, 0, f, 4, baseComp.Length);
+                    if (cabLen > 0) Buffer.BlockCopy(cabac!, 0, f, 4 + baseComp.Length, cabLen);
+                    pmFrames[i] = f;
+                });
+            }
+            else
+            {
+                using var comp = new ThreadLocal<Compressor>(() => new Compressor(quality));
+                Parallel.For(0, nMaps, i =>
+                {
+                    byte[] baseRaw = PackSingleFrame(colList[i], out byte[]? cabac);
+                    byte[] baseComp = comp.Value!.Wrap(baseRaw).ToArray();
+                    int cabLen = cabac?.Length ?? 0;
+                    byte[] f = new byte[4 + baseComp.Length + cabLen];
+                    BinaryPrimitives.WriteInt32LittleEndian(f, cabLen);
+                    Buffer.BlockCopy(baseComp, 0, f, 4, baseComp.Length);
+                    if (cabLen > 0) Buffer.BlockCopy(cabac!, 0, f, 4 + baseComp.Length, cabLen);
+                    pmFrames[i] = f;
+                });
+            }
+            for (int i = 0; i < nMaps; i++)
+            {
+                rawFrames.Add((pmFrames[i], true)); // Already compressed!
+                locGid[i] = (uint)i;
+                locSlot[i] = 0;
+                grpCounts.Add(1);
+            }
+        }
+        else
+        {
+            // Build groups (homogeneous by Mode; for Mania also grouped by KeyCount naturally from sort!)
+            var groups = new List<List<int>>();
+            int idx = 0;
+            uint gid = 0;
+            while (idx < nMaps)
+            {
+                int mode = entries[idx].Bm.Mode;
+                var g = new List<int>(groupSize);
+                while (idx < nMaps && entries[idx].Bm.Mode == mode && g.Count < groupSize)
+                {
+                    locGid[idx] = gid;
+                    locSlot[idx] = (ushort)g.Count;
+                    g.Add(idx);
+                    idx++;
+                }
+                groups.Add(g);
+                gid++;
+            }
+
+            // If groupCabac, encode each Mode 0 group's shared CABAC stream in parallel!
+            byte[]?[] grpCabacBufs = new byte[]?[groups.Count];
+            if (groupCabac)
+            {
+                Parallel.For(0, groups.Count, g =>
+                {
+                    var gm = groups[g];
+                    if (entries[gm[0]].Bm.Mode != 0) return;
+                    var st = new SoaV3Codec.StdCabacState(prior);
+                    var enc = new BinaryRangeEncoder(gm.Count * 2048);
+                    foreach (int mi in gm)
+                        st.EncodeMap(stdPreps[mi]!.Value, enc, shareLruSameSet: true);
+                    grpCabacBufs[g] = enc.Finish();
+                });
+            }
+
+            ReadOnlySpan<byte> zero8 = [0, 0, 0, 0, 0, 0, 0, 0];
+            for (int g = 0; g < groups.Count; g++)
+            {
+                var gm = groups[g];
+                bool useGrpCab = groupCabac && entries[gm[0]].Bm.Mode == 0;
+                ulong present = 0;
+                foreach (int mi in gm)
+                    foreach (string name in colList[mi].Keys)
+                        present |= 1UL << SoaV3Codec.ColIdx[name];
+                if (useGrpCab)
+                    present |= 1UL << SoaV3Codec.ColIdx["std_cabac"];
+
+                var meta = new List<byte>(gm.Count * 16);
+                BitPrimitives.WriteUvar(meta, (uint)gm.Count);
+                meta.Add(useGrpCab ? (byte)1 : (byte)0);
+                int presPos = meta.Count;
+                meta.AddRange(zero8);
+                if (useGrpCab)
+                {
+                    foreach (int mi in gm)
+                        BitPrimitives.WriteSvar(meta, entries[mi].Bm.BeatmapSetId);
+                }
+
+                var colPayloads = new List<(string Name, byte[] Data, bool Raw)>();
+                ulong bits = present;
+                while (bits != 0)
+                {
+                    ulong lsb = bits & (~bits + 1);
+                    int ci = BitOperations.TrailingZeroCount(lsb);
+                    bits ^= lsb;
+                    string name = SoaV3Codec.ColNames[ci];
+                    if (useGrpCab && name == "std_cabac")
+                    {
+                        for (int k = 0; k < gm.Count; k++) BitPrimitives.WriteUvar(meta, 0);
+                        colPayloads.Add((name, grpCabacBufs[g]!, true));
+                    }
+                    else
+                    {
+                        int total = 0;
+                        foreach (int mi in gm)
+                        {
+                            int ln = colList[mi].TryGetValue(name, out var d) ? d.Length : 0;
+                            BitPrimitives.WriteUvar(meta, (uint)ln);
+                            total += ln;
+                        }
+                        byte[] cat = new byte[total];
+                        int cp = 0;
+                        foreach (int mi in gm)
+                        {
+                            if (colList[mi].TryGetValue(name, out var d))
+                            {
+                                Buffer.BlockCopy(d, 0, cat, cp, d.Length);
+                                cp += d.Length;
+                            }
+                        }
+                        colPayloads.Add((name, cat, name == "std_cabac"));
+                    }
+                }
+                byte[] metaArr = meta.ToArray();
+                BinaryPrimitives.WriteUInt64LittleEndian(metaArr.AsSpan(presPos), present);
+                rawFrames.Add((metaArr, false));
+                foreach (var (_, data, raw) in colPayloads)
+                    rawFrames.Add((data, raw));
+                grpCounts.Add(1 + colPayloads.Count);
+            }
+        }
+
+        byte[][] compFrames = CompressFrames(rawFrames, backend, quality);
+        int nGroups = grpCounts.Count;
+
+        var aspList = aspireFallback != null
+            ? new List<(byte[] Md5, byte[] Raw)>(aspireFallback)
+            : new List<(byte[] Md5, byte[] Raw)>();
+        aspList.Sort((a, b) => a.Md5.AsSpan().SequenceCompareTo(b.Md5));
+        byte[][] aspComp = CompressFrames(aspList.Select(x => (x.Raw, false)).ToList(), backend, quality);
+
+        // MD5 index sorted by 16B MD5
+        int[] order = Enumerable.Range(0, nMaps).ToArray();
+        Array.Sort(order, (a, b) => entries[a].Md5.AsSpan().SequenceCompareTo(entries[b].Md5));
+        byte[] idxBlob = new byte[nMaps * 22];
+        for (int k = 0; k < nMaps; k++)
+        {
+            int i = order[k];
+            int p = k * 22;
+            Buffer.BlockCopy(entries[i].Md5, 0, idxBlob, p, 16);
+            BinaryPrimitives.WriteUInt32LittleEndian(idxBlob.AsSpan(p + 16), locGid[i]);
+            BinaryPrimitives.WriteUInt16LittleEndian(idxBlob.AsSpan(p + 20), locSlot[i]);
+        }
+
+        var grpFidx = new uint[layout == BmeLayout.PerMap ? 0 : nGroups + 1];
+        if (layout != BmeLayout.PerMap)
+            for (int g = 0; g < nGroups; g++) grpFidx[g + 1] = grpFidx[g] + (uint)grpCounts[g];
+
+        ulong[] frameOffs = new ulong[compFrames.Length + 1];
+        long payloadBytes = 0;
+        for (int fi = 0; fi < compFrames.Length; fi++)
+        {
+            frameOffs[fi] = (ulong)payloadBytes;
+            payloadBytes += compFrames[fi].Length;
+        }
+        frameOffs[^1] = (ulong)payloadBytes;
+
+        byte[] aspBlob = new byte[aspList.Count * 28];
+        for (int ai = 0; ai < aspList.Count; ai++)
+        {
+            int p = ai * 28;
+            Buffer.BlockCopy(aspList[ai].Md5, 0, aspBlob, p, 16);
+            BinaryPrimitives.WriteUInt64LittleEndian(aspBlob.AsSpan(p + 16), (ulong)payloadBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(aspBlob.AsSpan(p + 24), (uint)aspComp[ai].Length);
+            payloadBytes += aspComp[ai].Length;
+        }
+
+        byte[] blkBlob = new byte[grpFidx.Length * 4 + frameOffs.Length * 8];
+        int bp = 0;
+        foreach (uint v in grpFidx) { BinaryPrimitives.WriteUInt32LittleEndian(blkBlob.AsSpan(bp), v); bp += 4; }
+        foreach (ulong v in frameOffs) { BinaryPrimitives.WriteUInt64LittleEndian(blkBlob.AsSpan(bp), v); bp += 8; }
+
+        int priorLen = priorComp.Length;
+        int idxOff = HeaderSize + priorLen;
+        int blkOff = idxOff + idxBlob.Length;
+        int aspOff = blkOff + blkBlob.Length;
+        int dataOff = aspOff + aspBlob.Length;
+
+        byte flags = (byte)(
+            (snap1e4 ? 1 : 0) |
+            (priorLen > 0 ? 2 : 0) |
+            (keepConverts ? 4 : 0) |
+            (backend == BmeBackend.Brotli ? 8 : 0) |
+            (groupCabac ? 16 : 0));
+        byte[] header = new byte[HeaderSize];
+        Magic.CopyTo(header, 0);
+        header[4] = (byte)layout;
+        header[5] = flags;
+        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(6), (ushort)groupSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(8), (uint)nMaps);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(12), (uint)nGroups);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(16), (uint)aspList.Count);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(20), (uint)priorLen);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(24), (uint)idxOff);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(28), (uint)blkOff);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(32), (uint)aspOff);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(36), (uint)dataOff);
+
+        string? dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        using (var fs = File.Create(outPath))
+        {
+            fs.Write(header);
+            if (priorLen > 0) fs.Write(priorComp);
+            fs.Write(idxBlob);
+            fs.Write(blkBlob);
+            if (aspBlob.Length > 0) fs.Write(aspBlob);
+            foreach (var cf in compFrames) fs.Write(cf);
+            foreach (var cf in aspComp) fs.Write(cf);
+        }
+
+        long totalBytes = new FileInfo(outPath).Length;
+        return new BmeV2Stats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
+            nMaps, nGroups, aspList.Count, priorLen, idxBlob.Length, blkBlob.Length + aspBlob.Length, payloadBytes, totalBytes);
+    }
+}
