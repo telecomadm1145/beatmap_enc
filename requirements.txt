@@ -1,0 +1,8 @@
+# Core dependency (container & codec)
+zstandard>=0.22.0
+
+# Optional: baseline & neural hybrid experiment scripts
+# brotli>=1.1.0
+# lz4>=4.3.0
+# numpy>=1.26.0
+# torch>=2.2.0
