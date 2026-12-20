@@ -36,6 +36,8 @@ public static class OsuParser
             string trimmed = line.Trim();
             if (trimmed.Length == 0)
                 continue;
+            if (trimmed.StartsWith("//", StringComparison.Ordinal) && section != "Metadata")
+                continue;
             if (trimmed[0] == '[' && trimmed[^1] == ']')
             {
                 section = trimmed[1..^1];
@@ -222,10 +224,10 @@ public static class OsuParser
             return;
         int meter = 4;
         if (p.Length >= 3 && int.TryParse(p[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m))
-            meter = m;
-        bool uninh = p.Length >= 7 && int.TryParse(p[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int u)
-            ? u != 0
-            : bl > 0;
+            meter = m == 0 ? 4 : m;
+        bool uninh = (p.Length >= 7 && p[6].Trim().Length > 0)
+            ? p[6].Trim()[0] == '1'
+            : true;
         bool kiai = false;
         if (p.Length >= 8 && int.TryParse(p[7].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int eff))
             kiai = (eff & 1) != 0;
@@ -236,9 +238,9 @@ public static class OsuParser
     {
         string[] p = line.Split(',');
         if (p.Length < 5) return;
-        int x = ParseIntOrRounded(p[0]);
-        int y = ParseIntOrRounded(p[1]);
-        int t = ParseIntOrRounded(p[2]);
+        int x = ParseCoordTrunc(p[0], bm);
+        int y = ParseCoordTrunc(p[1], bm);
+        int t = ParseTimeChecked(p[2], bm);
         if (!int.TryParse(p[3].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ty)) return;
         if (!int.TryParse(p[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int hs)) return;
 
@@ -269,7 +271,7 @@ public static class OsuParser
             {
                 string[] ab = cp[i].Split(':');
                 if (ab.Length == 2)
-                    pts.Add(new PointI(ParseIntOrRounded(ab[0]), ParseIntOrRounded(ab[1])));
+                    pts.Add(new PointI(ParseCoordTrunc(ab[0], bm), ParseCoordTrunc(ab[1], bm)));
             }
             // Exact collinear interior removal for L sliders in core mode only.
             // In keepConverts mode we keep all control points untouched to guarantee identical SliderPath floats.
@@ -342,22 +344,38 @@ public static class OsuParser
         }
     }
 
-    private static int ParseIntOrRounded(string s)
+    private static int ParseCoordTrunc(string s, ParsedBeatmap bm)
     {
         string t = s.Trim();
         if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out int iv))
             return iv;
-        return (int)Math.Round(double.Parse(t, NumberStyles.Float, CultureInfo.InvariantCulture));
+        double d = double.Parse(t, NumberStyles.Float, CultureInfo.InvariantCulture);
+        if (bm.FormatVersion >= 128 && d != Math.Truncate(d))
+            bm.HasV128FracCoord = true;
+        return (int)d;
+    }
+
+    private static int ParseTimeChecked(string s, ParsedBeatmap bm)
+    {
+        string t = s.Trim();
+        if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out int iv))
+            return iv;
+        double d = double.Parse(t, NumberStyles.Float, CultureInfo.InvariantCulture);
+        if (d != Math.Truncate(d))
+            bm.HasFracTime = true;
+        return (int)d;
     }
 
     public static string? AspireReason(ParsedBeatmap bm)
     {
+        if (bm.HasFracTime) return "ho_frac_time";
+        if (bm.HasV128FracCoord) return "v128_frac_xy";
         foreach (var tp in bm.TimingPoints)
         {
             if (!double.IsFinite(tp.Offset) || !double.IsFinite(tp.BeatLength)) return "tp_nonfinite";
-            if (tp.Meter <= 0 || tp.Meter > 64) return "tp_bad_meter";
-            if (tp.Uninherited && (tp.BeatLength < 1.0 || tp.BeatLength > 60000.0)) return "tp_extreme_bpm";
-            if (!tp.Uninherited && (tp.BeatLength >= 0.0 || tp.BeatLength < -10000.0 || tp.BeatLength > -1.0)) return "tp_bad_sv";
+            if (tp.Meter <= 0 || tp.Meter > 1024) return "tp_bad_meter";
+            if (tp.Uninherited && (tp.BeatLength < 0.01 || tp.BeatLength > 1_000_000.0)) return "tp_extreme_bpm";
+            if (!tp.Uninherited && (tp.BeatLength >= 0.0 || tp.BeatLength < -100000.0)) return "tp_bad_sv";
         }
         if (!float.IsFinite(bm.DrainRate) || !float.IsFinite(bm.CircleSize) || !float.IsFinite(bm.OverallDifficulty) ||
             !float.IsFinite(bm.ApproachRate) || !float.IsFinite(bm.StackLeniency) ||
@@ -365,10 +383,15 @@ public static class OsuParser
             return "diff_nonfinite";
         if (bm.SliderMultiplier <= 0 || bm.SliderMultiplier > 20) return "diff_bad_sm";
 
+        HashSet<(int Time, int Col)>? maniaSeen = bm.Mode == 3 ? new HashSet<(int, int)>(bm.HitObjects.Count) : null;
         foreach (var o in bm.HitObjects)
         {
             if (o.Time < -10000 || o.Time > 86400000) return "ho_bad_time";
-            if (bm.Mode == 3 && o.Kind is not (ObjectKind.Circle or ObjectKind.Hold)) return "mania_non_note";
+            if (bm.Mode == 3)
+            {
+                if (o.Kind is not (ObjectKind.Circle or ObjectKind.Hold)) return "mania_non_note";
+                if (!maniaSeen!.Add((o.Time, o.X))) return "mania_dup_note";
+            }
             if ((bm.Mode == 0 || bm.Mode == 2) && o.Kind is ObjectKind.Circle or ObjectKind.Slider)
             {
                 if (o.X < -512 || o.X > 1024 || o.Y < -512 || o.Y > 896) return "ho_oob_xy";
@@ -377,7 +400,7 @@ public static class OsuParser
             {
                 int npts = o.Points?.Length ?? 0;
                 if (npts > 2000) return "sl_bomb_pts";
-                if (o.Slides <= 0 || o.Slides > 500) return "sl_bad_slides";
+                if (o.Slides <= 0 || o.Slides > 2000) return "sl_bad_slides";
                 if (!double.IsFinite(o.Length) || o.Length < 0 || o.Length > 1e6) return "sl_bad_len";
                 if (o.CurveType is not ((byte)'L' or (byte)'P' or (byte)'B' or (byte)'C')) return "sl_bad_curve";
                 foreach (var pt in o.Points!)
@@ -449,7 +472,8 @@ public static class OsuParser
                 }
                 else if (o.Kind == ObjectKind.Slider)
                 {
-                    sb.Append("256,192,").Append(o.Time).Append(",2,0,L|356:192,")
+                    int hs = (o.TaikoFlags & 2) != 0 ? 4 : 0;
+                    sb.Append("256,192,").Append(o.Time).Append(",2,").Append(hs).Append(",L|356:192,")
                       .Append(o.Slides).Append(',').Append(o.Length.ToString("R", CultureInfo.InvariantCulture)).Append("\r\n");
                 }
                 else

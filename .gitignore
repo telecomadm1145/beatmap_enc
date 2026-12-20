@@ -1,4 +1,6 @@
 *.bme
+*.wal
+*.tmp
 *.zip
 *.pkl
 *.pt

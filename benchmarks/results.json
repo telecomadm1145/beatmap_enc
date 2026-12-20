@@ -236,5 +236,36 @@
     ],
     "estimated_hybrid_total_no_index_mib": { "exact_f64": 45.49, "snap_1e4": 44.45, "note": "Excludes +0.02-0.05 b/sym quantized-CDF overhead and 0.01%-0.19% OOB escape" },
     "ac_round_trip_verified": { "cdf_total": 4096, "objects": 128, "bits": 1993, "bytes": 250, "bits_per_obj": 15.57, "exact_match": true }
+  },
+  "ranked_pre2024_streaming_bme2": {
+    "dataset": {
+      "file": "ranked.zip",
+      "total_maps": 202153,
+      "unique_md5": 202153,
+      "clean_maps": 202072,
+      "fallback_maps": 81,
+      "total_hit_objects": 119003984,
+      "raw_total_bytes": 5552750684,
+      "raw_total_mib": 5295.516,
+      "zip_bytes": 1513399601,
+      "zip_mib": 1443.290,
+      "modes": { "std": 135957, "taiko": 32385, "catch": 10725, "mania": 23086 },
+      "fallback_reasons": {
+        "tp_bad_meter": 26,
+        "sl_bomb_pts": 22,
+        "tp_bad_sv": 18,
+        "v128_frac_xy": 8,
+        "sl_oob_anchor": 5,
+        "mania_non_note": 1,
+        "ho_frac_time": 1
+      }
+    },
+    "runs_all_202153_with_fallback": [
+      { "name": "PerMap brotli-11 exact_f64", "total_bytes": 324885426, "total_mib": 309.835, "ratio_vs_total_raw": 17.091, "pass1_s": 42.331, "pass2_s": 119.218, "peak_ram_mib": 456.5, "open_s": 0.154, "p50_us": 220.2, "p95_us": 808.7, "p99_us": 1332.1, "verified": false },
+      { "name": "GroupPcol zstd-15 grp=64 exact_f64", "total_bytes": 298136232, "total_mib": 284.325, "ratio_vs_total_raw": 18.625, "pass1_s": 35.621, "pass2_s": 107.232, "peak_ram_mib": 688.0, "open_s": 0.150, "p50_us": 299.3, "p95_us": 989.0, "p99_us": 1839.6, "verified": true, "verify_s": 98.64, "max_slider_len_err_px": 0.0 },
+      { "name": "GroupPcol brotli-11 grp=64 exact_f64", "total_bytes": 295617645, "total_mib": 281.923, "ratio_vs_total_raw": 18.784, "pass1_s": 55.871, "pass2_s": 134.565, "peak_ram_mib": 766.7, "open_s": 0.136, "p50_us": 476.0, "p95_us": 1215.4, "p99_us": 1914.2, "verified": true, "verify_s": 99.57, "max_slider_len_err_px": 0.0 },
+      { "name": "GroupPcol brotli-11 grp=256 exact_f64", "total_bytes": 290375751, "total_mib": 276.924, "ratio_vs_total_raw": 19.123, "pass1_s": 35.970, "pass2_s": 122.402, "peak_ram_mib": 705.4, "open_s": 0.121, "p50_us": 901.1, "p95_us": 3618.5, "p99_us": 5074.1, "verified": false },
+      { "name": "GroupPcol brotli-11 grp=64 keep_converts", "total_bytes": 316881614, "total_mib": 302.202, "ratio_vs_total_raw": 17.523, "pass1_s": 46.359, "pass2_s": 128.539, "peak_ram_mib": 760.6, "open_s": 0.148, "p50_us": 572.5, "p95_us": 1523.7, "p99_us": 2437.5, "verified": true, "verify_s": 102.10, "max_slider_len_err_px": 0.0 }
+    ]
   }
 }

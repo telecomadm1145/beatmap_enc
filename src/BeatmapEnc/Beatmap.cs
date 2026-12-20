@@ -50,6 +50,8 @@ public sealed class ParsedBeatmap
     public double SliderMultiplier = 1.4;
     public double SliderTickRate = 1.0;
     public int KeyCount = 4;
+    public bool HasFracTime;
+    public bool HasV128FracCoord;
     public List<BreakPeriod> Breaks = new();
     public List<TimingPoint> TimingPoints = new();
     public List<ParsedHitObject> HitObjects = new();
@@ -93,4 +95,54 @@ public sealed class DecodedBeatmap
     public List<BreakPeriod> Breaks = new();
     public List<DecodedTimingPoint> TimingPoints = new();
     public List<DecodedHitObject> HitObjects = new();
+
+    /// <summary>
+    /// Losslessly convert a DecodedBeatmap back into a ParsedBeatmap (struct-to-struct, zero text parsing)
+    /// for LSM compaction and re-encoding.
+    /// </summary>
+    public ParsedBeatmap ToParsed(int beatmapId = 0, int beatmapSetId = -1)
+    {
+        var pm = new ParsedBeatmap
+        {
+            BeatmapId = beatmapId,
+            BeatmapSetId = beatmapSetId,
+            FormatVersion = FormatVersion,
+            Mode = Mode,
+            StackLeniency = StackLeniency,
+            DrainRate = DrainRate,
+            CircleSize = CircleSize,
+            OverallDifficulty = OverallDifficulty,
+            ApproachRate = ApproachRate,
+            SliderMultiplier = SliderMultiplier,
+            SliderTickRate = SliderTickRate,
+            KeyCount = Mode == 3 ? Math.Max(1, (int)Math.Round(CircleSize)) : 4,
+            Breaks = new List<BreakPeriod>(Breaks),
+            TimingPoints = new List<TimingPoint>(TimingPoints.Count),
+            HitObjects = new List<ParsedHitObject>(HitObjects.Count),
+        };
+        foreach (var tp in TimingPoints)
+            pm.TimingPoints.Add(new TimingPoint(tp.Offset, tp.BeatLength, tp.Meter, tp.Uninherited, tp.Kiai));
+        foreach (var o in HitObjects)
+        {
+            int hs = Mode == 1
+                ? (((o.TaikoFlags & 1) != 0 ? 8 : 0) | ((o.TaikoFlags & 2) != 0 ? 4 : 0))
+                : (Mode == 0 ? o.HitSoundWfc : 0);
+            pm.HitObjects.Add(new ParsedHitObject
+            {
+                Kind = o.Kind,
+                Time = o.Time,
+                X = o.X,
+                Y = Mode == 0 ? o.Y : 0,
+                HitSound = hs,
+                CurveType = o.CurveType,
+                Points = o.Points,
+                Slides = o.Slides,
+                Length = o.Length,
+                HasEdgeSounds = o.EdgeSoundsWfc != null,
+                EdgeSounds = o.EdgeSoundsWfc,
+                EndTime = o.EndTime,
+            });
+        }
+        return pm;
+    }
 }

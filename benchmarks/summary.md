@@ -164,4 +164,26 @@ PyTorch CPU 单线程串行推理 1,000 物件耗时：`TinyMLP` `128.56 ms/map`
 - `CatchBeatmapConverter + CatchBeatmapProcessor (HR)`: **0/3000** 差异
 - `ManiaBeatmapConverter`: **0/3000** 差异
 
-拒绝的 85 张 Aspire/异常谱面分布：`tp_extreme_bpm: 32`, `tp_bad_sv: 20`, `tp_bad_meter: 14`, `sl_bomb_pts: 11`, `mania_non_note: 4`, `sp_bad_dur: 3`, `sl_oob_anchor: 1`。
+拒绝的 85 张 Aspire/异常谱面分布（修复前基线）：`tp_extreme_bpm: 32`, `tp_bad_sv: 20`, `tp_bad_meter: 14`, `sl_bomb_pts: 11`, `mania_non_note: 4`, `sp_bad_dur: 3`, `sl_oob_anchor: 1`。
+
+---
+
+## 8. 24 年前 Ranked 全集（`ranked.zip`：202,153 张，5,295.52 MiB / 5.171 GiB raw，1,443.29 MiB ZIP）
+
+流式编码（`BmeV2Archive.WriteFromZip`）+ 正确性修复（默认保留 `Breaks`、Taiko 大连打鼓 `Finish=4`、`(int)` 截断、防呆回退、放宽合理 Ranked 边界）后的全量落盘实测。全部配置均使用 `--aspire fallback` 存储全部 **202,153 张**谱面（`202,072` 洁净 + 仅 `81` 张回退 = `0.040%`；`119,003,984` 个 HitObjects），含 `4.240 MiB` MD5 排序索引 + `~11 KiB` 静态先验表。
+
+| 配置（`ranked.zip`, 全量 202,153 张） | 落盘体积 (MiB) | 压缩比 (vs 5.17 GiB raw) | 相对 ZIP | 平均 B/图 | Pass1 + Pass2 | 峰值内存 | `MD5 → full decode` (10k) `p50 / p95 / p99` | 全量校验 |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| 原始 `.osu` | 5,295.52 | 1.00× | — | 27,468 B | — | — | — | — |
+| `ranked.zip` (DEFLATE) | 1,443.29 | 3.67× | 1.00× | 7,486 B | — | — | — | — |
+| `PerMap`, `brotli-11`, `exact_f64` | **309.835** | **17.09×** | 4.66× | 1,607 B | 42.3 + 119.2 s | **456.5 MiB** | **220.2 / 808.7 / 1,332.1 µs** | — |
+| `GroupPcol`, `zstd-15`, `grp=64`, `exact_f64` | **284.325** | **18.63×** | 5.08× | 1,475 B | **35.6 + 107.2 s** | 688.0 MiB | **299.3 / 989.0 / 1,839.6 µs** | **202,072+81 (0 px)** |
+| `GroupPcol`, `brotli-11`, `grp=64`, `exact_f64` | **281.923** | **18.78×** | 5.12× | 1,462 B | 55.9 + 134.6 s | 766.7 MiB | 476.0 / 1,215.4 / 1,914.2 µs | **202,072+81 (0 px)** |
+| `GroupPcol`, `brotli-11`, `grp=256`, `exact_f64` | **276.924** | **19.12×** | **5.21×** | **1,436 B** | 36.0 + 122.4 s | 705.4 MiB | 901.1 / 3,618.5 / 5,074.1 µs | — |
+| `GroupPcol`, `brotli-11`, `grp=64`, `keep_converts` | **302.202** | **17.52×** | 4.78× | 1,568 B | 46.4 + 128.5 s | 760.6 MiB | 572.5 / 1,523.7 / 2,437.5 µs | **202,072+81 (0 px)** |
+
+81 张回退谱面原因分布：`tp_bad_meter: 26`、`sl_bomb_pts: 22`、`tp_bad_sv: 18`、`v128_frac_xy: 8`、`sl_oob_anchor: 5`、`mania_non_note: 1`、`ho_frac_time: 1`。
+
+同期修复后 `server-074-fixed.zip`（19,977 张，873.81 MiB，流式打包 + `--aspire fallback`）对照：
+- 默认模式（`grp=64, brotli-11`, `19,913` clean + `64` fallback）：**`45.897 MiB`**（`19.04×` vs 总原始），峰值内存 `432.8 MiB`，`19,913+64` 全量零误差校验，`p50 = 710.3 µs`。
+- `--keep-converts`（`grp=64, brotli-11`, `19,913` clean + `64` fallback）：**`49.069 MiB`**（`17.81×` vs 总原始），峰值内存 `477.9 MiB`，`19,913+64` 全量零误差校验，`p50 = 726.9 µs`。

@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
+    <EmbeddedResource Include="Data\ranked_prior_v3.br" LogicalName="BeatmapEnc.ranked_prior_v3.br" />
   </ItemGroup>
 </Project>

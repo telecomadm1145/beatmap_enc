@@ -93,8 +93,8 @@ public static class SoaV2Codec
         BitPrimitives.WriteUvar(hdr, (uint)bm.HitObjects.Count);
         cols["hdr"] = hdr.ToArray();
 
-        // --- Breaks (keep_converts only) ---
-        if (keepConverts && bm.Breaks.Count > 0)
+        // --- Breaks (always kept so std LegacyScoreBaseMultiplier & converts match) ---
+        if (bm.Breaks.Count > 0)
         {
             var brk = new List<byte>(bm.Breaks.Count * 6 + 4);
             BitPrimitives.WriteUvar(brk, (uint)bm.Breaks.Count);
@@ -138,7 +138,7 @@ public static class SoaV2Codec
             if (tp.Uninherited && tp.Meter != 4)
             {
                 f |= 4;
-                tpM.Add((byte)tp.Meter);
+                BitPrimitives.WriteUvar(tpM, (uint)tp.Meter);
             }
             if (keepConverts && tp.Kiai)
                 f |= 8;
@@ -345,7 +345,7 @@ public static class SoaV2Codec
                     }
                     else if (o.Kind == ObjectKind.Slider)
                     {
-                        tkJ[oi] = 244;
+                        tkJ[oi] = (byte)((o.HitSound & 4) != 0 ? 246 : 244);
                         tkOv.Add(dk);
                         tkDs.Add((byte)Math.Min(255, o.Slides));
                         BitPrimitives.WriteDoubleLE(tkDs, o.Length);
@@ -734,7 +734,7 @@ public static class SoaV2Codec
                 {
                     prevOff += offD[di++]; off = prevOff;
                 }
-                int meter = (f & 4) != 0 ? tpMb[mi++] : 4;
+                int meter = (f & 4) != 0 ? (int)BitPrimitives.ReadUvar(tpMb, ref mi) : 4;
                 bool kiai = (f & 8) != 0;
                 double bl = blT[i] switch
                 {
@@ -846,7 +846,7 @@ public static class SoaV2Codec
                     int kind, kt = 0;
                     if (v < 240) { kt = v / 60; dk = v % 60; kind = 0; }
                     else if (v < 244) { kt = v - 240; dk = tkOv[ovi++]; kind = 0; }
-                    else if (v == 244) { dk = tkOv[ovi++]; kind = 1; }
+                    else if (v == 244 || v == 246) { dk = tkOv[ovi++]; kind = 1; kt = v == 246 ? 2 : 0; }
                     else { dk = tkOv[ovi++]; kind = 2; }
                     pk += dk;
                     int t = (int)(ro + pk * rb / 4.0) + (int)(tkErr?[oi] ?? 0);
@@ -858,7 +858,7 @@ public static class SoaV2Codec
                         int slides = tkDs[dsp++];
                         double len = ReadDoubleAdvance(tkDs, ref dsp);
                         if (slides == 255) slides = (int)BitPrimitives.ReadUvar(tkDs, ref dsp);
-                        bm.HitObjects.Add(new DecodedHitObject { Kind = ObjectKind.Slider, Time = t, Slides = slides, Length = len });
+                        bm.HitObjects.Add(new DecodedHitObject { Kind = ObjectKind.Slider, Time = t, TaikoFlags = (byte)kt, Slides = slides, Length = len });
                     }
                     else
                     {
@@ -1071,13 +1071,13 @@ public static class SoaV2Codec
         if (BitConverter.SingleToInt32Bits(dec.CircleSize) != BitConverter.SingleToInt32Bits(orig.CircleSize)) throw new InvalidDataException($"CS mismatch {orig.BeatmapId}");
         if (BitConverter.SingleToInt32Bits(dec.OverallDifficulty) != BitConverter.SingleToInt32Bits(orig.OverallDifficulty)) throw new InvalidDataException($"OD mismatch {orig.BeatmapId}");
         if (BitConverter.SingleToInt32Bits(dec.ApproachRate) != BitConverter.SingleToInt32Bits(orig.ApproachRate)) throw new InvalidDataException($"AR mismatch {orig.BeatmapId}");
+        if (dec.Breaks.Count != orig.Breaks.Count) throw new InvalidDataException($"Breaks count mismatch {orig.BeatmapId}");
+        for (int i = 0; i < orig.Breaks.Count; i++)
+            if (dec.Breaks[i] != orig.Breaks[i]) throw new InvalidDataException($"Break mismatch {orig.BeatmapId}");
         if (keepConverts)
         {
             if (BitConverter.DoubleToInt64Bits(dec.SliderMultiplier) != BitConverter.DoubleToInt64Bits(orig.SliderMultiplier)) throw new InvalidDataException($"SM mismatch {orig.BeatmapId}");
             if (BitConverter.DoubleToInt64Bits(dec.SliderTickRate) != BitConverter.DoubleToInt64Bits(orig.SliderTickRate)) throw new InvalidDataException($"ST mismatch {orig.BeatmapId}");
-            if (dec.Breaks.Count != orig.Breaks.Count) throw new InvalidDataException($"Breaks count mismatch {orig.BeatmapId}");
-            for (int i = 0; i < orig.Breaks.Count; i++)
-                if (dec.Breaks[i] != orig.Breaks[i]) throw new InvalidDataException($"Break mismatch {orig.BeatmapId}");
         }
         else
         {
@@ -1125,6 +1125,8 @@ public static class SoaV2Codec
                 }
                 else if (o.Kind == ObjectKind.Slider)
                 {
+                    byte expBig = (byte)((o.HitSound & 4) != 0 ? 2 : 0);
+                    if (d.TaikoFlags != expBig) throw new InvalidDataException($"Taiko drumroll strong mismatch {orig.BeatmapId}");
                     if (d.Slides != o.Slides || d.Length != o.Length) throw new InvalidDataException($"Taiko drumroll mismatch {orig.BeatmapId}");
                 }
                 else if (d.EndTime != o.EndTime) throw new InvalidDataException($"Taiko swell mismatch {orig.BeatmapId}");

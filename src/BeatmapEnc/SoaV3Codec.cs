@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -27,6 +28,26 @@ public sealed class CabacPrior
             Probs[i] = (ushort)Math.Clamp(quantizedBytes[i] * 16, 1, CabacTables.ProbScale - 1);
         for (int i = n; i < NumContexts; i++)
             Probs[i] = CabacTables.HalfProb;
+    }
+
+    private static readonly Lazy<CabacPrior> _rankedPretrained = new(LoadRankedPretrained, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>
+    /// Built-in CABAC prior calibrated on all 135,919 clean pre-2024 Ranked Mode 0 beatmaps
+    /// (60.39M objects, 3.45B binary decisions; 13,153 B Brotli-11 embedded resource).
+    /// </summary>
+    public static CabacPrior RankedPretrained => _rankedPretrained.Value;
+
+    private static CabacPrior LoadRankedPretrained()
+    {
+        using var stream = typeof(CabacPrior).Assembly.GetManifestResourceStream("BeatmapEnc.ranked_prior_v3.br")
+            ?? throw new InvalidOperationException("Embedded resource BeatmapEnc.ranked_prior_v3.br not found.");
+        using var ms = new MemoryStream(16384);
+        stream.CopyTo(ms);
+        byte[] raw = new byte[NumContexts];
+        if (!BrotliDecoder.TryDecompress(ms.GetBuffer().AsSpan(0, (int)ms.Length), raw, out int written) || written != NumContexts)
+            throw new InvalidDataException("Failed to decompress embedded ranked_prior_v3.br.");
+        return new CabacPrior(raw);
     }
 
     public static byte[] BuildQuantized(long[] ones, long[] counts)
@@ -241,7 +262,7 @@ public static class SoaV3Codec
                 {
                     rMf.Add(1);
                     anyRNon4 = true;
-                    rM.Add((byte)tp.Meter);
+                    BitPrimitives.WriteUvar(rM, (uint)tp.Meter);
                 }
                 else rMf.Add(0);
 
@@ -448,8 +469,8 @@ public static class SoaV3Codec
         BitPrimitives.WriteUvar(hdr, (uint)bm.HitObjects.Count);
         cols["hdr"] = hdr.ToArray();
 
-        // --- Breaks ---
-        if (keepConverts && bm.Breaks.Count > 0)
+        // --- Breaks (always kept so std LegacyScoreBaseMultiplier & converts match) ---
+        if (bm.Breaks.Count > 0)
         {
             var brk = new List<byte>(bm.Breaks.Count * 6 + 4);
             BitPrimitives.WriteUvar(brk, (uint)bm.Breaks.Count);
@@ -580,7 +601,7 @@ public static class SoaV3Codec
                     }
                     else if (o.Kind == ObjectKind.Slider)
                     {
-                        tkJ[oi] = 244;
+                        tkJ[oi] = (byte)((o.HitSound & 4) != 0 ? 246 : 244);
                         tkOv.Add(dk);
                         tkDs.Add((byte)Math.Min(255, o.Slides));
                         BitPrimitives.WriteDoubleLE(tkDs, o.Length);
@@ -1007,7 +1028,7 @@ public static class SoaV3Codec
                         off = BinaryPrimitives.ReadDoubleLittleEndian(rOffFl.AsSpan(fi)); fi += 8;
                     }
                     else { prevOff += rOffD[di++]; off = prevOff; }
-                    int meter = (rMf != null && BitPrimitives.GetBit(rMf, i)) ? rM[mi++] : 4;
+                    int meter = (rMf != null && BitPrimitives.GetBit(rMf, i)) ? (int)BitPrimitives.ReadUvar(rM, ref mi) : 4;
                     double bl = rBlT[i] switch
                     {
                         0 => BitPrimitives.ReadSvar(rBlI, ref bip),
@@ -1231,12 +1252,12 @@ public static class SoaV3Codec
                         byte tf = j < 240 ? (byte)(j / 60) : (byte)(j - 240);
                         bm.HitObjects.Add(new DecodedHitObject { Kind = ObjectKind.Circle, Time = t, TaikoFlags = tf });
                     }
-                    else if (j == 244)
+                    else if (j == 244 || j == 246)
                     {
                         int sl = tkDs[dsp++];
                         double len = BinaryPrimitives.ReadDoubleLittleEndian(tkDs.AsSpan(dsp)); dsp += 8;
                         if (sl == 255) sl = (int)BitPrimitives.ReadUvar(tkDs, ref dsp);
-                        bm.HitObjects.Add(new DecodedHitObject { Kind = ObjectKind.Slider, Time = t, Slides = sl, Length = len });
+                        bm.HitObjects.Add(new DecodedHitObject { Kind = ObjectKind.Slider, Time = t, TaikoFlags = (byte)(j == 246 ? 2 : 0), Slides = sl, Length = len });
                     }
                     else
                     {
@@ -1478,7 +1499,7 @@ public static class SoaV3Codec
                     off = BinaryPrimitives.ReadDoubleLittleEndian(rOffFl.AsSpan(fi)); fi += 8;
                 }
                 else { prevOff += rOffD[di++]; off = prevOff; }
-                int meter = (rMf != null && BitPrimitives.GetBit(rMf, i)) ? rM[mi++] : 4;
+                int meter = (rMf != null && BitPrimitives.GetBit(rMf, i)) ? (int)BitPrimitives.ReadUvar(rM, ref mi) : 4;
                 double bl = rBlT[i] switch
                 {
                     0 => BitPrimitives.ReadSvar(rBlI, ref bip),
