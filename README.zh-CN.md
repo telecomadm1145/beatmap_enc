@@ -2,12 +2,12 @@
 
 [English](README.md) | **简体中文**
 
-针对 osu! 谱面（`.osu`）的**玩法等价列式 + CABAC 几何压缩格式（SOAv3 / SOAv2）与 MD5 检索容器（BME2 / BME1）**，以 **C# / .NET 10** 作为参考实现（唯一外部依赖：`ZstdSharp.Port`；`Brotli-11` 使用 .NET 10 原生 `System.IO.Compression.BrotliEncoder`）。
+针对 osu! 谱面（`.osu`）的**玩法等价列式 + CABAC 几何压缩格式（SOAv3 / SOAv2）与 SHA-256 检索容器（BME3）**，以 **C# / .NET 10** 作为参考实现（唯一外部依赖：`ZstdSharp.Port`；`Brotli-11` 使用 .NET 10 原生 `System.IO.Compression.BrotliEncoder`）。
 
 - 丢弃非玩法内容（Storyboard、编辑器配置、配色、元数据、无操作绿线 TimingPoints、原生模式下冗余音效串）。
 - 拒绝 Aspire/异常谱面（也支持 `--aspire fallback` 回退存储原始 `.osu`）。
 - 利用 `std / taiko / catch / mania` 各自真实解码规则压缩（对照 `g0v0` / osu!lazer `BeatmapConverter`）。
-- **SOAv3 / BME2 压缩优化**（较 SOAv2 再降 **13–19%**，零神经网络权重、全量无损）：
+- **SOAv3 压缩优化**（较 SOAv2 再降 **13–19%**，零神经网络权重、全量无损）：
   - **Mode 0 统一 32-bit 二进制区间编码（CABAC）**：含 11 KiB 语料静态先验表 + 每图惰性初始化 PAQ 逻辑混合、多物件 D4 翻转 LZ77 序列续接、真实 `P(2)`/`L(1)` 滑条尾与出口切向量追踪、11 档圆壳 `Y | X, R_est` 预测与屏幕边界截断、同图 `D4-256` 规范化滑条形状 LRU 缓存、`L(1)` 八分圆壳预测、`P(2)` 弦优先 + Paeth 三切变精确整数旋转圆弧矢高预测、`B` 红锚点速度重置，以及自适应节拍时间流与滑条重复/长度标签统一编码。
   - **独立 per-map CABAC 切片**：`std_cabac` 存为原始熵编码流，在 `GroupPcol` 中对任意单图均 `O(1)` 切片直读，无需解压同组其余谱面的空间数据。
   - **TimingPoints 红绿分拆**：顺序完全保真，绿线对齐红线 `D=4` 节拍网格 + `16-LRU` 精确 `BeatLength` 缓存。
@@ -16,16 +16,22 @@
   - **后端支持**：默认 .NET 10 原生 `Brotli-11`，也支持 `--backend zstd`（极速低延迟）。
 - 支持 **`--keep-converts`**：精确保留跨模式转换（`mode 0 → taiko / catch NM+HR / mania`）及 `LegacyScoreSimulator` 所需的全部隐式依赖，**已在 3,000 张随机 `mode 0` 谱面上对真实 `g0v0` 转换器验证 0 差异**。详情见 [docs/CONVERSION_DEPENDENCIES.md](docs/CONVERSION_DEPENDENCIES.md)。
 - **正确性保障与低内存流式打包**：默认保留 Std `Breaks`、保留原生 Taiko 大连打鼓（`Finish = 4`）、对齐 lazer 坐标截断与老图解析、对 Mania 重复同刻同列音符与浮点时间戳防呆回退；内置 **135,919 张 Ranked 全集（34.53 亿决策）预校准先验表（`12.84 KiB` 嵌入式资源）**，支持 `--prior pretrained|train` 与无状态单图编解码 `BmeV2Archive.EncodeSingleMap` / `DecodeSingleMap`；`BME2` 采用两遍流式编码（`BmeV2Archive.WriteFromZip`）+ 多核流式校验，**202,153 张 / 5.17 GiB Ranked 全集打包峰值内存仅 ~456–767 MiB**。
-- 附带按 `16B MD5` 排序的二分检索索引（`22 B/map`）。
+- 附带按 `32B SHA-256` 排序的二分检索索引（`38 B/map`）。
 
 ---
+
+## BME3 版本迁移
+
+默认打包使用原始 .osu 字节的 SHA-256，包含 BOM、行尾和末尾换行。CLI 查找、删除需要 64 位十六进制字符串。玩法索引为每张 38 字节，原文回退索引为 44 字节，均比 BME2 增加 16 字节。下方早期基准沿用 BME2 或 BME1 数据。
+
+BmeV2Archive 仍可按旧 MD5 读取 BME2。新 BeatmapStore 只接受 BME3 分片、版本 2 的 manifest 和 BMW2 日志。请保留旧目录，用原始 ZIP 重新 pack、verify，再向全新目录执行 store init 和 store put。迁移时按业务记录恢复仍有效的版本与删除状态。结构化谱面只保留玩法数据，不能对 ToOsuText 的输出求哈希来补原始文件的 SHA-256。原文、业务版本与兼容 MD5 映射应另行保管。
 
 ## 快速上手（C# / .NET 10）
 
 ```bash
 dotnet build -c Release
 
-# 默认 SOAv3/BME2（GroupPcol, Brotli-11, grp=64, exact_f64, 拒绝 Aspire）
+# 默认 SOAv3/BME3（GroupPcol, Brotli-11, grp=64, exact_f64, 拒绝 Aspire）
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out.bme
 
 # 更高压缩率（grp=256, exact_f64 或 snap_1e4）
@@ -48,14 +54,14 @@ dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fi
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_v2.bme \
   --format v2 --layout per_map
 
-# 全量校验 + 3,000 次随机 MD5 查询压测（自动识别 BME1 / BME2）
+# 全量校验 + 3,000 次随机索引查询压测（自动识别 BME1 / BME2 / BME3）
 dotnet run --project src/BeatmapEnc.Cli -c Release -- verify out.bme --zip path/to/server-074-fixed.zip --queries 3000
 
-# LSM 分层存储引擎（L1 只读 BME2 基础包 + L0 可写 CRC32 WAL + 合并）
+# LSM 分层存储引擎（L1 只读 BME3 基础包 + L0 可写 CRC32 WAL + 合并）
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store init ./my_store --base ranked_202k.bme --backend zstd --quality 15
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store put ./my_store new_maps.zip   # 或单张 .osu / 文件夹
-dotnet run --project src/BeatmapEnc.Cli -c Release -- store get ./my_store <md5_hex> [--out restored.osu]
-dotnet run --project src/BeatmapEnc.Cli -c Release -- store delete ./my_store <md5_hex>
+dotnet run --project src/BeatmapEnc.Cli -c Release -- store get ./my_store <sha256_hex> [--out restored.osu]
+dotnet run --project src/BeatmapEnc.Cli -c Release -- store delete ./my_store <sha256_hex>
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store compact ./my_store           # Minor: WAL → 新 L1 分片
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store compact ./my_store --major   # Major: 全分片+WAL 合并并物理回收墓碑
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store status ./my_store
@@ -69,18 +75,20 @@ using BeatmapEnc;
 
 // 1) 单文件只读归档
 using var archive = new BmeV2Archive("out.bme");
-byte[] md5 = Convert.FromHexString("0123456789abcdef0123456789abcdef");
-if (archive.TryGetGameplay(md5, out var beatmap))
+byte[] sha256 = System.Security.Cryptography.SHA256.HashData(rawOsuBytes);
+if (archive.TryGetGameplay(sha256, out var beatmap))
+{
     string osuText = OsuParser.ToOsuText(beatmap!);
+}
 
 // 2) 无状态单图压缩（内置 Ranked 预校准先验，适合 DB BYTEA / Redis / KV）
 byte[] blob = BmeV2Archive.EncodeSingleMap(parsedBm, BmeBackend.Zstd, quality: 15);
 DecodedBeatmap decoded = BmeV2Archive.DecodeSingleMap(blob);
 
-// 3) LSM 分层读写引擎（L0 CRC32 WAL + L1 BME2 分片）
+// 3) LSM 分层读写引擎（L0 CRC32 WAL + L1 BME3 分片）
 using var store = BeatmapStore.OpenOrCreate("./my_store");
 store.Put(rawOsuBytes, beatmapId);
-if (store.TryGetGameplay(md5, out var bm)) { /* 毫秒内直出 */ }
+if (store.TryGetGameplay(sha256, out var bm)) { /* 毫秒内直出 */ }
 store.FlushWalToShard(); // Minor Compaction
 ```
 
@@ -90,7 +98,7 @@ store.FlushWalToShard(); // Minor Compaction
 
 数据集：`server-074-fixed.zip`（**19,977 张 / 873.81 MiB raw / 218.19 MiB zip**；干净集 **19,892 张 / 827.10 MiB raw / 211.97 MiB zip**；拒绝 **85 张 Aspire**，原始 `46.70 MiB`，回退 `brotli-11` 占 `2.24 MiB` / `zstd-15` 占 `2.85 MiB`）。全部配置均含 `0.417 MiB` MD5 排序索引并通过 **19,892/19,892** 往返校验。
 
-### SOAv3 / BME2（推荐，CABAC + D4-LZ77 + 几何预测）
+### SOAv3 / BME2（历史数据，CABAC + D4-LZ77 + 几何预测）
 
 | 配置 | 落盘体积 (MiB) | 压缩比 (vs clean raw) | Pack | `MD5 → full decode` `p50 / p95` | 跨模式转换 |
 |---|---:|---:|---:|---|---|
@@ -160,12 +168,12 @@ beatmap_enc/
 │   │   ├── BitPrimitives.cs       # Span<byte> uvarint/svarint/zz1/zz2/bitpack/nibble/cf2
 │   │   ├── RangeCoder.cs          # 32-bit 二进制区间编码器与 PAQ 逻辑混合查找表
 │   │   ├── SoaV3Codec.cs          # SOAv3 四模式编解码（CABAC + D4-LZ77 + 滑条几何预测）
-│   │   ├── BmeV2Container.cs      # BME2 单文件容器、流式打包与无状态单图编解码
-│   │   ├── BeatmapStore.cs        # LSM 分层存储引擎（L0 CRC32 WAL + L1 BME2 分片 + 大小合并）
+│   │   ├── BmeV2Container.cs      # BME3/BME2 单文件容器、流式打包与无状态单图编解码
+│   │   ├── BeatmapStore.cs        # LSM 分层存储引擎（L0 CRC32 WAL + L1 BME3 分片 + 大小合并）
 │   │   ├── SoaV2Codec.cs          # SOAv2 历史兼容编解码与 Verify() 校验器
 │   │   └── BmeContainer.cs        # BME1 历史兼容容器
 │   └── BeatmapEnc.Cli/
-│       └── Program.cs             # pack / verify / store CLI（自动识别 BME1 / BME2）
+│       └── Program.cs             # pack / verify / store CLI（自动识别 BME1 / BME2 / BME3）
 ├── docs/
 │   └── CONVERSION_DEPENDENCIES.md # Taiko / Catch / Mania 转换隐式依赖逐行源码分析
 ├── benchmarks/

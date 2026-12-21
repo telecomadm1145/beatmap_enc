@@ -33,7 +33,7 @@ public readonly record struct BmeV2Stats(
     int GroupCount,
     int AspireCount,
     int PriorBytes,
-    int Md5IndexBytes,
+    int GameplayIndexBytes,
     int TableBytes,
     long PayloadBytes,
     long TotalBytes);
@@ -47,7 +47,7 @@ public readonly record struct BmeV2ZipPackResult(
     Dictionary<string, int> RejectedReasons);
 
 /// <summary>
-/// BME2 single-file MD5-indexed container for SOAv3:
+/// BME3 SHA-256 indexed (also reads legacy MD5-indexed BME2) container for SOAv3:
 /// - Supports Zstd or native .NET 10 Brotli-11 for non-CABAC columns
 /// - Stores corpus-trained CabacPrior (~10-15 KiB compressed) once in header
 /// - Stores std_cabac RAW (already Shannon-optimal range-coded bits):
@@ -56,18 +56,22 @@ public readonly record struct BmeV2ZipPackResult(
 /// </summary>
 public sealed class BmeV2Archive : IDisposable
 {
-    private static readonly byte[] Magic = "BME2"u8.ToArray();
+    private static readonly byte[] Magic = "BME3"u8.ToArray();
+    private const int KeySize = SHA256.HashSizeInBytes;
+    public int KeyLength { get; }
+    public bool IsLegacy => KeyLength != KeySize;
+    public string Format => IsLegacy ? "BME2" : "BME3";
     private const int HeaderSize = 40;
 
     private readonly byte[] _data;
     private readonly int _dataOff;
     private readonly CabacPrior _prior;
-    private readonly byte[] _md5s;
+    private readonly byte[] _keys;
     private readonly uint[] _locGid;
     private readonly ushort[] _locSlot;
     private readonly uint[] _grpFidx;
     private readonly ulong[] _frameOffs;
-    private readonly byte[] _aspMd5s;
+    private readonly byte[] _aspKeys;
     private readonly ulong[] _aspOffs;
     private readonly uint[] _aspLens;
     private readonly ThreadLocal<Decompressor>? _zdec;
@@ -86,9 +90,11 @@ public sealed class BmeV2Archive : IDisposable
     public BmeV2Archive(string path)
     {
         _data = File.ReadAllBytes(path);
+        if (_data.Length < HeaderSize) throw new InvalidDataException("Truncated BME header.");
         ReadOnlySpan<byte> h = _data.AsSpan(0, HeaderSize);
-        if (!h[..4].SequenceEqual(Magic))
-            throw new InvalidDataException("Invalid BME2 magic header.");
+        KeyLength = h[..4].SequenceEqual(Magic) ? KeySize :
+            h[..4].SequenceEqual("BME2"u8) ? MD5.HashSizeInBytes :
+            throw new InvalidDataException("Expected BME3 or BME2.");
 
         Layout = (BmeLayout)h[4];
         byte flags = h[5];
@@ -108,6 +114,13 @@ public sealed class BmeV2Archive : IDisposable
         int aspOff = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[32..]);
         _dataOff = (int)BinaryPrimitives.ReadUInt32LittleEndian(h[36..]);
 
+        if (MapCount < 0 || AspireCount < 0 || GroupCount < 0 || GroupCount > MapCount ||
+            priorLen < 0 || idxOff != HeaderSize + (long)priorLen ||
+            blkOff != idxOff + (long)MapCount * (KeyLength + 6) ||
+            aspOff < blkOff + (Layout == BmeLayout.PerMap ? 0 : 4L * (GroupCount + 1L)) + 8 ||
+            _dataOff != aspOff + (long)AspireCount * (KeyLength + 12) || _dataOff > _data.Length)
+            throw new InvalidDataException("Invalid archive index boundaries.");
+
         if (Backend == BmeBackend.Zstd || AspireCount > 0)
             _zdec = new ThreadLocal<Decompressor>(() => new Decompressor());
 
@@ -125,16 +138,16 @@ public sealed class BmeV2Archive : IDisposable
             _prior = new CabacPrior();
         }
 
-        _md5s = new byte[MapCount * 16];
+        _keys = new byte[MapCount * KeyLength];
         _locGid = new uint[MapCount];
         _locSlot = new ushort[MapCount];
         int p = idxOff;
         for (int i = 0; i < MapCount; i++)
         {
-            Buffer.BlockCopy(_data, p, _md5s, i * 16, 16);
-            _locGid[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(p + 16));
-            _locSlot[i] = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(p + 20));
-            p += 22;
+            Buffer.BlockCopy(_data, p, _keys, i * KeyLength, KeyLength);
+            _locGid[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(p + KeyLength));
+            _locSlot[i] = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(p + KeyLength + 4));
+            p += KeyLength + 6;
         }
 
         int bp = blkOff;
@@ -155,6 +168,8 @@ public sealed class BmeV2Archive : IDisposable
             nFrames = GroupCount;
         }
 
+        if (nFrames < 0 || bp + (nFrames + 1L) * 8 != aspOff)
+            throw new InvalidDataException("Invalid frame directory.");
         _frameOffs = new ulong[nFrames + 1];
         for (int i = 0; i < _frameOffs.Length; i++)
         {
@@ -162,27 +177,32 @@ public sealed class BmeV2Archive : IDisposable
             bp += 8;
         }
 
-        _aspMd5s = new byte[AspireCount * 16];
+        _aspKeys = new byte[AspireCount * KeyLength];
         _aspOffs = new ulong[AspireCount];
         _aspLens = new uint[AspireCount];
         int ap = aspOff;
         for (int i = 0; i < AspireCount; i++)
         {
-            Buffer.BlockCopy(_data, ap, _aspMd5s, i * 16, 16);
-            _aspOffs[i] = BinaryPrimitives.ReadUInt64LittleEndian(_data.AsSpan(ap + 16));
-            _aspLens[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(ap + 24));
-            ap += 28;
+            Buffer.BlockCopy(_data, ap, _aspKeys, i * KeyLength, KeyLength);
+            _aspOffs[i] = BinaryPrimitives.ReadUInt64LittleEndian(_data.AsSpan(ap + KeyLength));
+            _aspLens[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(ap + KeyLength + 8));
+            ap += KeyLength + 12;
         }
     }
 
-    public byte[] GetIndexedMd5(int i) => _md5s.AsSpan(i * 16, 16).ToArray();
-    public ReadOnlySpan<byte> GetIndexedMd5Span(int i) => _md5s.AsSpan(i * 16, 16);
+    public byte[] GetIndexedKey(int i) => _keys.AsSpan(i * KeyLength, KeyLength).ToArray();
+    public ReadOnlySpan<byte> GetIndexedKeySpan(int i) => _keys.AsSpan(i * KeyLength, KeyLength);
     public (uint Gid, ushort Slot) GetIndexedLoc(int i) => (_locGid[i], _locSlot[i]);
-    public byte[] GetAspireMd5(int i) => _aspMd5s.AsSpan(i * 16, 16).ToArray();
-    public ReadOnlySpan<byte> GetAspireMd5Span(int i) => _aspMd5s.AsSpan(i * 16, 16);
-    public bool ContainsGameplay(ReadOnlySpan<byte> md5) => BinarySearchMd5(_md5s, MapCount, md5) >= 0;
-    public bool ContainsAspire(ReadOnlySpan<byte> md5) => AspireCount > 0 && BinarySearchMd5(_aspMd5s, AspireCount, md5) >= 0;
-    public bool Contains(ReadOnlySpan<byte> md5) => ContainsGameplay(md5) || ContainsAspire(md5);
+    public byte[] GetAspireKey(int i) => _aspKeys.AsSpan(i * KeyLength, KeyLength).ToArray();
+    public ReadOnlySpan<byte> GetAspireKeySpan(int i) => _aspKeys.AsSpan(i * KeyLength, KeyLength);
+    public bool ContainsGameplay(ReadOnlySpan<byte> key) => FindKey(_keys, MapCount, key) >= 0;
+    public bool ContainsAspire(ReadOnlySpan<byte> key) => FindKey(_aspKeys, AspireCount, key) >= 0;
+    public bool Contains(ReadOnlySpan<byte> key) => ContainsGameplay(key) || ContainsAspire(key);
+    // These legacy accessors never return a SHA-256 key under an MD5 name.
+    public byte[] GetIndexedMd5(int i) => GetIndexedMd5Span(i).ToArray();
+    public ReadOnlySpan<byte> GetIndexedMd5Span(int i) => IsLegacy ? GetIndexedKeySpan(i) : throw new InvalidOperationException("Use GetIndexedKeySpan for BME3.");
+    public byte[] GetAspireMd5(int i) => GetAspireMd5Span(i).ToArray();
+    public ReadOnlySpan<byte> GetAspireMd5Span(int i) => IsLegacy ? GetAspireKeySpan(i) : throw new InvalidOperationException("Use GetAspireKeySpan for BME3.");
     public long FileBytes => _data.Length;
 
     public static byte[] CompressRawPayload(ReadOnlySpan<byte> raw, BmeBackend backend, int quality)
@@ -199,13 +219,15 @@ public sealed class BmeV2Archive : IDisposable
         return dec.Unwrap(comp).ToArray();
     }
 
-    private static int BinarySearchMd5(byte[] table, int count, ReadOnlySpan<byte> key)
+    private int FindKey(byte[] table, int count, ReadOnlySpan<byte> key)
     {
+        if (key.Length != KeyLength)
+            throw new ArgumentException($"{Format} expects a {KeyLength}-byte key.", nameof(key));
         int lo = 0, hi = count - 1;
         while (lo <= hi)
         {
             int mid = lo + ((hi - lo) >> 1);
-            int cmp = table.AsSpan(mid * 16, 16).SequenceCompareTo(key);
+            int cmp = table.AsSpan(mid * KeyLength, KeyLength).SequenceCompareTo(key);
             if (cmp == 0) return mid;
             if (cmp < 0) lo = mid + 1;
             else hi = mid - 1;
@@ -257,9 +279,9 @@ public sealed class BmeV2Archive : IDisposable
         return Backend == BmeBackend.Brotli ? DecompressBrotli(sp) : _zdec!.Value!.Unwrap(sp).ToArray();
     }
 
-    public bool TryGetGameplay(ReadOnlySpan<byte> md5, out DecodedBeatmap? beatmap)
+    public bool TryGetGameplay(ReadOnlySpan<byte> key, out DecodedBeatmap? beatmap)
     {
-        int j = BinarySearchMd5(_md5s, MapCount, md5);
+        int j = FindKey(_keys, MapCount, key);
         if (j < 0) { beatmap = null; return false; }
         int gid = (int)_locGid[j];
         int slot = _locSlot[j];
@@ -355,14 +377,14 @@ public sealed class BmeV2Archive : IDisposable
         }
     }
 
-    public bool TryGetAspireRaw(ReadOnlySpan<byte> md5, out byte[]? rawOsu)
+    public bool TryGetAspireRaw(ReadOnlySpan<byte> key, out byte[]? rawOsu)
     {
-        if (AspireCount == 0) { rawOsu = null; return false; }
-        int j = BinarySearchMd5(_aspMd5s, AspireCount, md5);
+        int j = FindKey(_aspKeys, AspireCount, key);
         if (j < 0) { rawOsu = null; return false; }
         int s = _dataOff + (int)_aspOffs[j];
         var sp = _data.AsSpan(s, (int)_aspLens[j]);
         rawOsu = Backend == BmeBackend.Brotli ? DecompressBrotli(sp) : _zdec!.Value!.Unwrap(sp).ToArray();
+        if (!IsLegacy) VerifyRawKey(key, rawOsu);
         return true;
     }
 
@@ -548,9 +570,53 @@ public sealed class BmeV2Archive : IDisposable
         return SoaV3Codec.Decode(cols, CabacPrior.RankedPretrained);
     }
 
+    // All writers share the same disk layout. Keys always refer to original .osu bytes.
+    private static byte[] GameplayIndex(byte[][] keys, uint[] group, ushort[] slot)
+    {
+        const int stride = KeySize + 6;
+        var data = new byte[checked(keys.Length * stride)];
+        int[] order = Enumerable.Range(0, keys.Length).ToArray();
+        Array.Sort(order, (x, y) => keys[x].AsSpan().SequenceCompareTo(keys[y]));
+        for (int k = 0; k < order.Length; k++)
+        {
+            int i = order[k];
+            if (keys[i].Length != KeySize) throw new ArgumentException("Expected SHA-256 of original .osu bytes.");
+            var row = data.AsSpan(k * stride, stride);
+            keys[i].CopyTo(row);
+            BinaryPrimitives.WriteUInt32LittleEndian(row[KeySize..], group[i]);
+            BinaryPrimitives.WriteUInt16LittleEndian(row[(KeySize + 4)..], slot[i]);
+        }
+        return data;
+    }
+
+    internal static void VerifyRawKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> raw)
+    {
+        Span<byte> actual = stackalloc byte[KeySize];
+        SHA256.HashData(raw, actual);
+        if (!actual.SequenceEqual(key))
+            throw new InvalidDataException("Fallback bytes do not match their SHA-256 key.");
+    }
+
+    private static byte[] FallbackIndex(byte[][] sortedKeys, byte[][] compressed, ref long payloadBytes)
+    {
+        const int stride = KeySize + 12;
+        var data = new byte[checked(sortedKeys.Length * stride)];
+        for (int i = 0; i < sortedKeys.Length; i++)
+        {
+            if (sortedKeys[i].Length != KeySize) throw new ArgumentException("Expected SHA-256 of original .osu bytes.");
+            var row = data.AsSpan(i * stride, stride);
+            sortedKeys[i].CopyTo(row);
+            BinaryPrimitives.WriteUInt64LittleEndian(row[KeySize..], (ulong)payloadBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(row[(KeySize + 8)..], (uint)compressed[i].Length);
+            payloadBytes += compressed[i].Length;
+        }
+        return data;
+    }
+
+    /// <summary>Low-level BME3 writer. Supply the SHA-256 of each original file, before parsing.</summary>
     public static BmeV2Stats Write(
         string outPath,
-        List<(byte[] Md5, ParsedBeatmap Bm)> entries,
+        List<(byte[] Sha256, ParsedBeatmap Bm)> entries,
         BmeLayout layout = BmeLayout.GroupPcol,
         BmeBackend backend = BmeBackend.Brotli,
         int quality = 11,
@@ -558,11 +624,13 @@ public sealed class BmeV2Archive : IDisposable
         bool snap1e4 = false,
         bool keepConverts = false,
         bool groupCabac = false,
-        List<(byte[] Md5, byte[] Raw)>? aspireFallback = null,
+        List<(byte[] Sha256, byte[] Raw)>? aspireFallback = null,
         BmePriorMode priorMode = BmePriorMode.Pretrained)
     {
         if (keepConverts && snap1e4)
             throw new ArgumentException("keepConverts requires exact_f64 (snap1e4 must be false).");
+        if (groupSize is < 1 or > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(groupSize));
         if (layout == BmeLayout.PerMap && groupCabac)
             throw new ArgumentException("groupCabac requires GroupPcol layout.");
 
@@ -809,23 +877,13 @@ public sealed class BmeV2Archive : IDisposable
         int nGroups = grpCounts.Count;
 
         var aspList = aspireFallback != null
-            ? new List<(byte[] Md5, byte[] Raw)>(aspireFallback)
-            : new List<(byte[] Md5, byte[] Raw)>();
-        aspList.Sort((a, b) => a.Md5.AsSpan().SequenceCompareTo(b.Md5));
+            ? new List<(byte[] Sha256, byte[] Raw)>(aspireFallback)
+            : new List<(byte[] Sha256, byte[] Raw)>();
+        aspList.Sort((a, b) => a.Sha256.AsSpan().SequenceCompareTo(b.Sha256));
+        foreach (var (key, raw) in aspList) VerifyRawKey(key, raw);
         byte[][] aspComp = CompressFrames(aspList.Select(x => (x.Raw, false)).ToList(), backend, quality);
 
-        // MD5 index sorted by 16B MD5
-        int[] order = Enumerable.Range(0, nMaps).ToArray();
-        Array.Sort(order, (a, b) => entries[a].Md5.AsSpan().SequenceCompareTo(entries[b].Md5));
-        byte[] idxBlob = new byte[nMaps * 22];
-        for (int k = 0; k < nMaps; k++)
-        {
-            int i = order[k];
-            int p = k * 22;
-            Buffer.BlockCopy(entries[i].Md5, 0, idxBlob, p, 16);
-            BinaryPrimitives.WriteUInt32LittleEndian(idxBlob.AsSpan(p + 16), locGid[i]);
-            BinaryPrimitives.WriteUInt16LittleEndian(idxBlob.AsSpan(p + 20), locSlot[i]);
-        }
+        var idxBlob = GameplayIndex(entries.Select(e => e.Sha256).ToArray(), locGid, locSlot);
 
         var grpFidx = new uint[layout == BmeLayout.PerMap ? 0 : nGroups + 1];
         if (layout != BmeLayout.PerMap)
@@ -840,15 +898,8 @@ public sealed class BmeV2Archive : IDisposable
         }
         frameOffs[^1] = (ulong)payloadBytes;
 
-        byte[] aspBlob = new byte[aspList.Count * 28];
-        for (int ai = 0; ai < aspList.Count; ai++)
-        {
-            int p = ai * 28;
-            Buffer.BlockCopy(aspList[ai].Md5, 0, aspBlob, p, 16);
-            BinaryPrimitives.WriteUInt64LittleEndian(aspBlob.AsSpan(p + 16), (ulong)payloadBytes);
-            BinaryPrimitives.WriteUInt32LittleEndian(aspBlob.AsSpan(p + 24), (uint)aspComp[ai].Length);
-            payloadBytes += aspComp[ai].Length;
-        }
+        var aspBlob = FallbackIndex(aspList.Select(e => e.Sha256).ToArray(),
+            aspComp, ref payloadBytes);
 
         byte[] blkBlob = new byte[grpFidx.Length * 4 + frameOffs.Length * 8];
         int bp = 0;
@@ -900,10 +951,19 @@ public sealed class BmeV2Archive : IDisposable
             nMaps, nGroups, aspList.Count, priorLen, idxBlob.Length, blkBlob.Length + aspBlob.Length, payloadBytes, totalBytes);
     }
 
-    private readonly record struct MapStub(int EntryIdx, int Bid, int Mode, int KeyCount, int SetId, byte[] Md5);
+    private static ParsedBeatmap ParseChecked(byte[] raw, MapStub stub, bool keepConverts)
+    {
+        Span<byte> actual = stackalloc byte[KeySize];
+        SHA256.HashData(raw, actual);
+        if (!actual.SequenceEqual(stub.Sha256))
+            throw new InvalidDataException($"ZIP entry {stub.EntryIdx} changed between passes.");
+        return OsuParser.Parse(raw, stub.Bid, keepConverts);
+    }
+
+    private readonly record struct MapStub(int EntryIdx, int Bid, int Mode, int KeyCount, int SetId, byte[] Sha256);
 
     /// <summary>
-    /// Low-memory two-pass streaming BME2 packer directly from a .zip of .osu files.
+    /// Low-memory two-pass streaming BME3 packer directly from a .zip of .osu files.
     /// Keeps peak RAM under ~300-500 MiB even for 200,000+ beatmaps (5+ GiB raw).
     /// </summary>
     public static BmeV2ZipPackResult WriteFromZip(
@@ -921,6 +981,8 @@ public sealed class BmeV2Archive : IDisposable
     {
         if (keepConverts && snap1e4)
             throw new ArgumentException("keepConverts requires exact_f64 (snap1e4 must be false).");
+        if (groupSize is < 1 or > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(groupSize));
         if (layout == BmeLayout.PerMap && groupCabac)
             throw new ArgumentException("groupCabac requires GroupPcol layout.");
 
@@ -937,7 +999,7 @@ public sealed class BmeV2Archive : IDisposable
 
         int priorStride = Math.Max(1, totalOsuEntries / 6000);
         var cleanBag = new ConcurrentBag<MapStub>();
-        var aspBag = new ConcurrentBag<(byte[] Md5, byte[] Comp)>();
+        var aspBag = new ConcurrentBag<(byte[] Sha256, byte[] Comp)>();
         var reasons = new ConcurrentDictionary<string, int>();
         long rawClean = 0, rawAspire = 0;
         int stdSeen = 0;
@@ -959,7 +1021,7 @@ public sealed class BmeV2Archive : IDisposable
 
                 foreach (var (entryIdx, bid, raw) in queue.GetConsumingEnumerable())
                 {
-                    byte[] md5 = MD5.HashData(raw);
+                    byte[] sha256 = SHA256.HashData(raw);
                     var bm = OsuParser.Parse(raw, bid, keepConverts);
                     string? reason = OsuParser.AspireReason(bm);
                     if (reason != null)
@@ -971,13 +1033,13 @@ public sealed class BmeV2Archive : IDisposable
                             byte[] comp = backend == BmeBackend.Brotli
                                 ? CompressBrotli(raw, quality)
                                 : zcomp!.Wrap(raw).ToArray();
-                            aspBag.Add((md5, comp));
+                            aspBag.Add((sha256, comp));
                         }
                     }
                     else
                     {
                         Interlocked.Add(ref rawClean, raw.Length);
-                        cleanBag.Add(new MapStub(entryIdx, bid, bm.Mode, bm.KeyCount, bm.BeatmapSetId, md5));
+                        cleanBag.Add(new MapStub(entryIdx, bid, bm.Mode, bm.KeyCount, bm.BeatmapSetId, sha256));
                         if (bm.Mode == 0)
                         {
                             int sIdx = Interlocked.Increment(ref stdSeen) - 1;
@@ -1140,7 +1202,7 @@ public sealed class BmeV2Archive : IDisposable
                         Parallel.For(0, bLen, k =>
                         {
                             var stub = stubs[bStart + k];
-                            var bm = OsuParser.Parse(rawBatch[k], stub.Bid, keepConverts);
+                            var bm = ParseChecked(rawBatch[k], stub, keepConverts);
                             rawBatch[k] = [];
                             var cols = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                             if (prep.HasValue)
@@ -1209,7 +1271,7 @@ public sealed class BmeV2Archive : IDisposable
                             for (int m = 0; m < gc; m++)
                             {
                                 var stub = stubs[gs + m];
-                                var bm = OsuParser.Parse(rawBatch[localBase + m], stub.Bid, keepConverts);
+                                var bm = ParseChecked(rawBatch[localBase + m], stub, keepConverts);
                                 rawBatch[localBase + m] = [];
                                 gCols[m] = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                                 gPreps[m] = prep;
@@ -1327,33 +1389,16 @@ public sealed class BmeV2Archive : IDisposable
             int nGroups = grpCounts.Count;
 
             var aspList = aspBag.ToList();
-            aspList.Sort((a, b) => a.Md5.AsSpan().SequenceCompareTo(b.Md5));
+            aspList.Sort((a, b) => a.Sha256.AsSpan().SequenceCompareTo(b.Sha256));
 
-            int[] order = Enumerable.Range(0, nMaps).ToArray();
-            Array.Sort(order, (a, b) => stubs[a].Md5.AsSpan().SequenceCompareTo(stubs[b].Md5));
-            byte[] idxBlob = new byte[nMaps * 22];
-            for (int k = 0; k < nMaps; k++)
-            {
-                int i = order[k];
-                int p = k * 22;
-                Buffer.BlockCopy(stubs[i].Md5, 0, idxBlob, p, 16);
-                BinaryPrimitives.WriteUInt32LittleEndian(idxBlob.AsSpan(p + 16), locGid[i]);
-                BinaryPrimitives.WriteUInt16LittleEndian(idxBlob.AsSpan(p + 20), locSlot[i]);
-            }
+            var idxBlob = GameplayIndex(stubs.Select(e => e.Sha256).ToArray(), locGid, locSlot);
 
             var grpFidx = new uint[layout == BmeLayout.PerMap ? 0 : nGroups + 1];
             if (layout != BmeLayout.PerMap)
                 for (int g = 0; g < nGroups; g++) grpFidx[g + 1] = grpFidx[g] + (uint)grpCounts[g];
 
-            byte[] aspBlob = new byte[aspList.Count * 28];
-            for (int ai = 0; ai < aspList.Count; ai++)
-            {
-                int p = ai * 28;
-                Buffer.BlockCopy(aspList[ai].Md5, 0, aspBlob, p, 16);
-                BinaryPrimitives.WriteUInt64LittleEndian(aspBlob.AsSpan(p + 16), (ulong)payloadBytes);
-                BinaryPrimitives.WriteUInt32LittleEndian(aspBlob.AsSpan(p + 24), (uint)aspList[ai].Comp.Length);
-                payloadBytes += aspList[ai].Comp.Length;
-            }
+            var aspBlob = FallbackIndex(aspList.Select(e => e.Sha256).ToArray(),
+                aspList.Select(e => e.Comp).ToArray(), ref payloadBytes);
 
             byte[] blkBlob = new byte[grpFidx.Length * 4 + frameOffsList.Count * 8];
             int bp = 0;
@@ -1415,7 +1460,7 @@ public sealed class BmeV2Archive : IDisposable
     }
 
     public readonly record struct StreamEntry(
-        byte[] Md5,
+        byte[] Sha256,
         int Mode,
         int KeyCount,
         int SetId,
@@ -1424,13 +1469,13 @@ public sealed class BmeV2Archive : IDisposable
         Func<ParsedBeatmap> LoadMap);
 
     /// <summary>
-    /// Low-memory streaming BME2 writer from arbitrary map loaders (used by BeatmapStore compaction).
-    /// Always uses the built-in Ranked pretrained prior unless priorMode == Train.
+    /// Low-memory streaming BME3 writer from arbitrary map loaders (used by BeatmapStore compaction).
+    /// Accepts original SHA-256 keys and uses the built-in Ranked pretrained prior.
     /// </summary>
     public static BmeV2Stats WriteStreaming(
         string outPath,
         List<StreamEntry> entries,
-        List<(byte[] Md5, Func<byte[]> LoadRaw)>? aspireFallback = null,
+        List<(byte[] Sha256, Func<byte[]> LoadRaw)>? aspireFallback = null,
         BmeLayout layout = BmeLayout.GroupPcol,
         BmeBackend backend = BmeBackend.Zstd,
         int quality = 15,
@@ -1441,6 +1486,8 @@ public sealed class BmeV2Archive : IDisposable
     {
         if (keepConverts && snap1e4)
             throw new ArgumentException("keepConverts requires exact_f64 (snap1e4 must be false).");
+        if (groupSize is < 1 or > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(groupSize));
         if (layout == BmeLayout.PerMap && groupCabac)
             throw new ArgumentException("groupCabac requires GroupPcol layout.");
 
@@ -1674,45 +1721,30 @@ public sealed class BmeV2Archive : IDisposable
             frameOffsList.Add((ulong)payloadBytes);
             int nGroups = grpCounts.Count;
 
-            var aspList = new List<(byte[] Md5, byte[] Comp)>();
+            var aspList = new List<(byte[] Sha256, byte[] Comp)>();
             if (aspireFallback != null && aspireFallback.Count > 0)
             {
-                var sortedAsp = new List<(byte[] Md5, Func<byte[]> LoadRaw)>(aspireFallback);
-                sortedAsp.Sort((a, b) => a.Md5.AsSpan().SequenceCompareTo(b.Md5));
+                var sortedAsp = new List<(byte[] Sha256, Func<byte[]> LoadRaw)>(aspireFallback);
+                sortedAsp.Sort((a, b) => a.Sha256.AsSpan().SequenceCompareTo(b.Sha256));
                 byte[][] aspComps = new byte[sortedAsp.Count][];
                 Parallel.For(0, sortedAsp.Count, ai =>
                 {
-                    aspComps[ai] = CompressRawPayload(sortedAsp[ai].LoadRaw(), backend, quality);
+                    byte[] raw = sortedAsp[ai].LoadRaw();
+                    VerifyRawKey(sortedAsp[ai].Sha256, raw);
+                    aspComps[ai] = CompressRawPayload(raw, backend, quality);
                 });
                 for (int ai = 0; ai < sortedAsp.Count; ai++)
-                    aspList.Add((sortedAsp[ai].Md5, aspComps[ai]));
+                    aspList.Add((sortedAsp[ai].Sha256, aspComps[ai]));
             }
 
-            int[] order = Enumerable.Range(0, nMaps).ToArray();
-            Array.Sort(order, (a, b) => entries[a].Md5.AsSpan().SequenceCompareTo(entries[b].Md5));
-            byte[] idxBlob = new byte[nMaps * 22];
-            for (int k = 0; k < nMaps; k++)
-            {
-                int i = order[k];
-                int p = k * 22;
-                Buffer.BlockCopy(entries[i].Md5, 0, idxBlob, p, 16);
-                BinaryPrimitives.WriteUInt32LittleEndian(idxBlob.AsSpan(p + 16), locGid[i]);
-                BinaryPrimitives.WriteUInt16LittleEndian(idxBlob.AsSpan(p + 20), locSlot[i]);
-            }
+            var idxBlob = GameplayIndex(entries.Select(e => e.Sha256).ToArray(), locGid, locSlot);
 
             var grpFidx = new uint[layout == BmeLayout.PerMap ? 0 : nGroups + 1];
             if (layout != BmeLayout.PerMap)
                 for (int g = 0; g < nGroups; g++) grpFidx[g + 1] = grpFidx[g] + (uint)grpCounts[g];
 
-            byte[] aspBlob = new byte[aspList.Count * 28];
-            for (int ai = 0; ai < aspList.Count; ai++)
-            {
-                int p = ai * 28;
-                Buffer.BlockCopy(aspList[ai].Md5, 0, aspBlob, p, 16);
-                BinaryPrimitives.WriteUInt64LittleEndian(aspBlob.AsSpan(p + 16), (ulong)payloadBytes);
-                BinaryPrimitives.WriteUInt32LittleEndian(aspBlob.AsSpan(p + 24), (uint)aspList[ai].Comp.Length);
-                payloadBytes += aspList[ai].Comp.Length;
-            }
+            var aspBlob = FallbackIndex(aspList.Select(e => e.Sha256).ToArray(),
+                aspList.Select(e => e.Comp).ToArray(), ref payloadBytes);
 
             byte[] blkBlob = new byte[grpFidx.Length * 4 + frameOffsList.Count * 8];
             int bp = 0;

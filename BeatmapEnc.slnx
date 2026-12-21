@@ -3,4 +3,7 @@
     <Project Path="src/BeatmapEnc.Cli/BeatmapEnc.Cli.csproj" />
     <Project Path="src/BeatmapEnc/BeatmapEnc.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BeatmapEnc.Tests/BeatmapEnc.Tests.csproj" />
+  </Folder>
 </Solution>

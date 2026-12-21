@@ -7,38 +7,41 @@ using Microsoft.Win32.SafeHandles;
 
 namespace BeatmapEnc;
 
-public readonly record struct Md5Key(ulong Lo, ulong Hi) : IComparable<Md5Key>
+public readonly record struct Sha256Key(ulong A, ulong B, ulong C, ulong D) : IComparable<Sha256Key>
 {
-    public static Md5Key FromSpan(ReadOnlySpan<byte> md5)
+    public static Sha256Key FromSpan(ReadOnlySpan<byte> sha256)
     {
-        if (md5.Length != 16) throw new ArgumentException("MD5 must be 16 bytes.", nameof(md5));
-        return new Md5Key(
-            BinaryPrimitives.ReadUInt64LittleEndian(md5),
-            BinaryPrimitives.ReadUInt64LittleEndian(md5[8..]));
+        if (sha256.Length != SHA256.HashSizeInBytes) throw new ArgumentException("SHA-256 must be 32 bytes.", nameof(sha256));
+        return new Sha256Key(
+            BinaryPrimitives.ReadUInt64LittleEndian(sha256),
+            BinaryPrimitives.ReadUInt64LittleEndian(sha256[8..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(sha256[16..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(sha256[24..]));
     }
 
-    public static Md5Key FromHex(string hex) => FromSpan(Convert.FromHexString(hex.Trim()));
+    public static Sha256Key FromHex(string hex) => FromSpan(Convert.FromHexString(hex.Trim()));
 
     public byte[] ToBytes()
     {
-        byte[] b = new byte[16];
-        BinaryPrimitives.WriteUInt64LittleEndian(b, Lo);
-        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(8), Hi);
+        byte[] b = new byte[SHA256.HashSizeInBytes];
+        WriteTo(b);
         return b;
     }
 
     public void WriteTo(Span<byte> dst)
     {
-        BinaryPrimitives.WriteUInt64LittleEndian(dst, Lo);
-        BinaryPrimitives.WriteUInt64LittleEndian(dst[8..], Hi);
+        BinaryPrimitives.WriteUInt64LittleEndian(dst, A);
+        BinaryPrimitives.WriteUInt64LittleEndian(dst[8..], B);
+        BinaryPrimitives.WriteUInt64LittleEndian(dst[16..], C);
+        BinaryPrimitives.WriteUInt64LittleEndian(dst[24..], D);
     }
 
     public string ToHex() => Convert.ToHexString(ToBytes()).ToLowerInvariant();
 
-    public int CompareTo(Md5Key other)
+    public int CompareTo(Sha256Key other)
     {
-        Span<byte> a = stackalloc byte[16];
-        Span<byte> b = stackalloc byte[16];
+        Span<byte> a = stackalloc byte[SHA256.HashSizeInBytes];
+        Span<byte> b = stackalloc byte[SHA256.HashSizeInBytes];
         WriteTo(a);
         other.WriteTo(b);
         return a.SequenceCompareTo(b);
@@ -95,15 +98,18 @@ public readonly record struct CompactionStats(
 /// - L0 (Hot/Writable): CRC32-framed append-only WAL (delta.wal) storing stateless single-map SOAv3 blobs
 ///   encoded with the built-in 135k-Ranked calibrated CABAC prior (0 B prior header, ~1.5-3 KiB/map)
 ///   plus tombstones and Aspire fallback payloads. Crash-safe torn-tail recovery on Open().
-/// - L1 (Warm/Cold Immutable): Standard BME2 solid-grouped shards (shards/shard_NNNNNN.bme), including
+/// - L1 (Warm/Cold Immutable): Standard BME3 solid-grouped shards (shards/shard_NNNNNN.bme), including
 ///   zero-reencode import of existing 200k+ Ranked archives.
 /// - Atomic manifest.json swaps, ReaderWriterLockSlim concurrent reads, minor (WAL->L1) and major
 ///   (all shards + WAL -> 1 shard) streaming compactions with full tombstone preservation/reclamation.
 /// </summary>
 public sealed class BeatmapStore : IDisposable
 {
-    private static readonly byte[] WalMagic = "BMW1"u8.ToArray();
-    private const int WalRecordHeaderSize = 16 + 1 + 1 + 1 + 4 + 4 + 4; // 31 bytes
+    private const int ManifestVersion = 2;
+    private static readonly byte[] WalMagic = "BMW2"u8.ToArray();
+    private const int KeySize = SHA256.HashSizeInBytes;
+    private const int WalRecordHeaderSize = KeySize + 3 + 3 * sizeof(int);
+    private const string RebuildMessage = "SHA-256 store requires BME3 / BMW2. Repack original .osu files into a new directory. Read legacy BME2 with BmeV2Archive.";
 
     private const byte FlagAspireRaw = 1;
     private const byte FlagBrotli = 2;
@@ -112,7 +118,7 @@ public sealed class BeatmapStore : IDisposable
 
     private sealed class ManifestModel
     {
-        public int Version { get; set; } = 1;
+        public int Version { get; set; }
         public string Backend { get; set; } = "Zstd";
         public int Quality { get; set; } = 15;
         public int GroupSize { get; set; } = 64;
@@ -132,6 +138,11 @@ public sealed class BeatmapStore : IDisposable
             FileName = fileName;
             FullPath = fullPath;
             Archive = new BmeV2Archive(fullPath);
+            if (Archive.IsLegacy)
+            {
+                Archive.Dispose();
+                throw new InvalidDataException(RebuildMessage);
+            }
         }
         public void Dispose() => Archive.Dispose();
     }
@@ -154,7 +165,7 @@ public sealed class BeatmapStore : IDisposable
 
     private ManifestModel _manifest;
     private readonly List<ShardHandle> _shards = new(); // oldest .. newest
-    private readonly Dictionary<Md5Key, WalEntry> _walIndex = new();
+    private readonly Dictionary<Sha256Key, WalEntry> _walIndex = new();
     private FileStream _walStream;
     private SafeFileHandle _walReadHandle;
     private long _walLength;
@@ -162,8 +173,8 @@ public sealed class BeatmapStore : IDisposable
     private bool _disposed;
 
     // Optional bounded hot decoded cache (simple clock/FIFO eviction when HotCacheCapacity > 0)
-    private readonly ConcurrentDictionary<Md5Key, DecodedBeatmap>? _hotCache;
-    private readonly ConcurrentQueue<Md5Key>? _hotCacheOrder;
+    private readonly ConcurrentDictionary<Sha256Key, DecodedBeatmap>? _hotCache;
+    private readonly ConcurrentQueue<Sha256Key>? _hotCacheOrder;
 
     private BeatmapStore(string rootDir, ManifestModel manifest, BeatmapStoreOptions options)
     {
@@ -176,8 +187,8 @@ public sealed class BeatmapStore : IDisposable
 
         if (options.HotCacheCapacity > 0)
         {
-            _hotCache = new ConcurrentDictionary<Md5Key, DecodedBeatmap>();
-            _hotCacheOrder = new ConcurrentQueue<Md5Key>();
+            _hotCache = new ConcurrentDictionary<Sha256Key, DecodedBeatmap>();
+            _hotCacheOrder = new ConcurrentQueue<Sha256Key>();
         }
 
         Directory.CreateDirectory(_shardsDir);
@@ -201,6 +212,7 @@ public sealed class BeatmapStore : IDisposable
         {
             var m = JsonSerializer.Deserialize<ManifestModel>(File.ReadAllText(manifestPath))
                 ?? throw new InvalidDataException("Invalid manifest.json");
+            if (m.Version != ManifestVersion) throw new InvalidDataException(RebuildMessage);
             var effective = new BeatmapStoreOptions
             {
                 Backend = Enum.Parse<BmeBackend>(m.Backend, ignoreCase: true),
@@ -214,13 +226,18 @@ public sealed class BeatmapStore : IDisposable
             return new BeatmapStore(full, m, effective);
         }
 
+        if (File.Exists(Path.Combine(full, "delta.wal")) || Directory.Exists(Path.Combine(full, "shards")))
+            throw new InvalidDataException("Missing store manifest. Refusing to initialise over existing data.");
+
         var opt = options ?? new BeatmapStoreOptions();
+        if (opt.GroupSize is < 1 or > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(options), "Group size must be between 1 and 65535.");
         if (opt.KeepConverts && opt.Snap1e4)
             throw new ArgumentException("KeepConverts requires Snap1e4 == false.");
 
         var fresh = new ManifestModel
         {
-            Version = 1,
+            Version = ManifestVersion,
             Backend = opt.Backend.ToString(),
             Quality = opt.Quality,
             GroupSize = opt.GroupSize,
@@ -234,15 +251,16 @@ public sealed class BeatmapStore : IDisposable
     }
 
     /// <summary>
-    /// Attach an existing immutable BME2 archive directly as an L1 shard (zero re-encoding!).
+    /// Attach an existing immutable BME3 archive directly as an L1 shard (zero re-encoding!).
     /// </summary>
     public string ImportBaseShard(string existingBmePath, bool moveFile = false)
     {
         if (!File.Exists(existingBmePath))
-            throw new FileNotFoundException("Base BME2 archive not found.", existingBmePath);
+            throw new FileNotFoundException("Base BME3 archive not found.", existingBmePath);
         // Validate header before locking
         using (var probe = new BmeV2Archive(existingBmePath))
         {
+            if (probe.IsLegacy) throw new InvalidDataException(RebuildMessage);
             if (_options.KeepConverts && !probe.KeepConverts)
                 throw new InvalidOperationException("Cannot import non-keep_converts archive into a keep_converts store.");
         }
@@ -302,16 +320,16 @@ public sealed class BeatmapStore : IDisposable
         }
     }
 
-    public bool Contains(ReadOnlySpan<byte> md5)
+    public bool Contains(ReadOnlySpan<byte> sha256)
     {
-        var key = Md5Key.FromSpan(md5);
+        var key = Sha256Key.FromSpan(sha256);
         _rwLock.EnterReadLock();
         try
         {
             if (_walIndex.TryGetValue(key, out var we))
                 return (we.Flags & FlagTombstone) == 0;
             for (int i = _shards.Count - 1; i >= 0; i--)
-                if (_shards[i].Archive.Contains(md5))
+                if (_shards[i].Archive.Contains(sha256))
                     return true;
             return false;
         }
@@ -321,9 +339,9 @@ public sealed class BeatmapStore : IDisposable
         }
     }
 
-    public bool TryGetGameplay(ReadOnlySpan<byte> md5, out DecodedBeatmap? beatmap)
+    public bool TryGetGameplay(ReadOnlySpan<byte> sha256, out DecodedBeatmap? beatmap)
     {
-        var key = Md5Key.FromSpan(md5);
+        var key = Sha256Key.FromSpan(sha256);
         if (_hotCache != null && _hotCache.TryGetValue(key, out var cached))
         {
             beatmap = cached;
@@ -348,12 +366,12 @@ public sealed class BeatmapStore : IDisposable
 
             for (int i = _shards.Count - 1; i >= 0; i--)
             {
-                if (_shards[i].Archive.TryGetGameplay(md5, out beatmap))
+                if (_shards[i].Archive.TryGetGameplay(sha256, out beatmap))
                 {
                     if (beatmap != null) CachePut(key, beatmap);
                     return true;
                 }
-                if (_shards[i].Archive.ContainsAspire(md5))
+                if (_shards[i].Archive.ContainsAspire(sha256))
                 {
                     beatmap = null;
                     return false;
@@ -368,9 +386,9 @@ public sealed class BeatmapStore : IDisposable
         }
     }
 
-    public bool TryGetAspireRaw(ReadOnlySpan<byte> md5, out byte[]? rawOsu)
+    public bool TryGetAspireRaw(ReadOnlySpan<byte> sha256, out byte[]? rawOsu)
     {
-        var key = Md5Key.FromSpan(md5);
+        var key = Sha256Key.FromSpan(sha256);
         _rwLock.EnterReadLock();
         try
         {
@@ -384,14 +402,15 @@ public sealed class BeatmapStore : IDisposable
                 byte[] payload = ReadWalPayload(we);
                 var backend = (we.Flags & FlagBrotli) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
                 rawOsu = BmeV2Archive.DecompressRawPayload(payload, backend);
+                BmeV2Archive.VerifyRawKey(sha256, rawOsu);
                 return true;
             }
 
             for (int i = _shards.Count - 1; i >= 0; i--)
             {
-                if (_shards[i].Archive.TryGetAspireRaw(md5, out rawOsu))
+                if (_shards[i].Archive.TryGetAspireRaw(sha256, out rawOsu))
                     return true;
-                if (_shards[i].Archive.ContainsGameplay(md5))
+                if (_shards[i].Archive.ContainsGameplay(sha256))
                 {
                     rawOsu = null;
                     return false;
@@ -411,10 +430,10 @@ public sealed class BeatmapStore : IDisposable
     /// </summary>
     public PutStatus Put(ReadOnlySpan<byte> rawOsu, int beatmapId = 0, bool overwrite = false, bool flushToDisk = true)
     {
-        byte[] md5Bytes = MD5.HashData(rawOsu);
-        var key = Md5Key.FromSpan(md5Bytes);
+        byte[] sha256Bytes = SHA256.HashData(rawOsu);
+        var key = Sha256Key.FromSpan(sha256Bytes);
 
-        if (!overwrite && Contains(md5Bytes))
+        if (!overwrite && Contains(sha256Bytes))
             return PutStatus.AlreadyExists;
 
         // Parse & compress OUTSIDE the write lock so concurrent readers never stall!
@@ -453,10 +472,11 @@ public sealed class BeatmapStore : IDisposable
         _rwLock.EnterWriteLock();
         try
         {
-            if (!overwrite && ContainsUnsafe(key, md5Bytes))
+            if (!overwrite && ContainsUnsafe(key, sha256Bytes))
                 return PutStatus.AlreadyExists;
 
-            AppendWalRecordUnsafe(key, md5Bytes, flags, mode, keyCount, setId, bid, payload, flushToDisk);
+            AppendWalRecordUnsafe(key, flags, mode, keyCount, setId, bid, payload, flushToDisk);
+            if (!flushToDisk) _walStream.Flush(); // RandomAccess.Read uses a separate handle.
             _hotCache?.TryRemove(key, out _);
             if (_options.AutoFlushWalMaps > 0 && CountLiveWalUnsafe() >= _options.AutoFlushWalMaps)
                 needAutoFlush = true;
@@ -482,15 +502,15 @@ public sealed class BeatmapStore : IDisposable
         int n = items.Count;
         if (n == 0) return (0, 0, 0);
 
-        var prepared = new (Md5Key Key, byte[] Md5, byte Flags, byte Mode, byte KeyCount, int SetId, int Bid, byte[] Payload, bool Skip)[n];
+        var prepared = new (Sha256Key Key, byte[] Sha256, byte Flags, byte Mode, byte KeyCount, int SetId, int Bid, byte[] Payload, bool Skip)[n];
         Parallel.For(0, n, i =>
         {
             var (raw, bidIn) = items[i];
-            byte[] md5Bytes = MD5.HashData(raw);
-            var key = Md5Key.FromSpan(md5Bytes);
-            if (!overwrite && Contains(md5Bytes))
+            byte[] sha256Bytes = SHA256.HashData(raw);
+            var key = Sha256Key.FromSpan(sha256Bytes);
+            if (!overwrite && Contains(sha256Bytes))
             {
-                prepared[i] = (key, md5Bytes, 0, 0, 0, -1, bidIn, [], true);
+                prepared[i] = (key, sha256Bytes, 0, 0, 0, -1, bidIn, [], true);
                 return;
             }
             var bm = OsuParser.Parse(raw, bidIn, _options.KeepConverts);
@@ -502,12 +522,12 @@ public sealed class BeatmapStore : IDisposable
             {
                 flags |= FlagAspireRaw;
                 byte[] payload = BmeV2Archive.CompressRawPayload(raw, _options.Backend, _options.Quality);
-                prepared[i] = (key, md5Bytes, flags, 255, 0, -1, bidIn, payload, false);
+                prepared[i] = (key, sha256Bytes, flags, 255, 0, -1, bidIn, payload, false);
             }
             else
             {
                 byte[] payload = BmeV2Archive.EncodeSingleMap(bm, _options.Backend, _options.Quality, _options.Snap1e4, _options.KeepConverts);
-                prepared[i] = (key, md5Bytes, flags, (byte)Math.Clamp(bm.Mode, 0, 254), (byte)Math.Clamp(bm.KeyCount, 0, 255), bm.BeatmapSetId, bm.BeatmapId, payload, false);
+                prepared[i] = (key, sha256Bytes, flags, (byte)Math.Clamp(bm.Mode, 0, 254), (byte)Math.Clamp(bm.KeyCount, 0, 255), bm.BeatmapSetId, bm.BeatmapId, payload, false);
             }
         });
 
@@ -519,17 +539,17 @@ public sealed class BeatmapStore : IDisposable
             for (int i = 0; i < n; i++)
             {
                 var p = prepared[i];
-                if (p.Skip || (!overwrite && ContainsUnsafe(p.Key, p.Md5)))
+                if (p.Skip || (!overwrite && ContainsUnsafe(p.Key, p.Sha256)))
                 {
                     dups++;
                     continue;
                 }
-                AppendWalRecordUnsafe(p.Key, p.Md5, p.Flags, p.Mode, p.KeyCount, p.SetId, p.Bid, p.Payload, flushToDisk: false);
+                AppendWalRecordUnsafe(p.Key, p.Flags, p.Mode, p.KeyCount, p.SetId, p.Bid, p.Payload, flushToDisk: false);
                 _hotCache?.TryRemove(p.Key, out _);
                 if ((p.Flags & FlagAspireRaw) != 0) insAsp++;
                 else insGp++;
             }
-            _walStream.Flush(flushToDisk: false);
+            _walStream.Flush(flushToDisk: true);
             if (_options.AutoFlushWalMaps > 0 && CountLiveWalUnsafe() >= _options.AutoFlushWalMaps)
                 needAutoFlush = true;
         }
@@ -545,18 +565,18 @@ public sealed class BeatmapStore : IDisposable
     }
 
     /// <summary>
-    /// Logically delete a beatmap by MD5 (writes a tombstone to L0 WAL; physically reclaimed on Major Compaction).
+    /// Logically delete a beatmap by SHA-256 (writes a tombstone to L0 WAL; physically reclaimed on Major Compaction).
     /// </summary>
-    public bool Delete(ReadOnlySpan<byte> md5, bool flushToDisk = true)
+    public bool Delete(ReadOnlySpan<byte> sha256, bool flushToDisk = true)
     {
-        byte[] md5Bytes = md5.ToArray();
-        var key = Md5Key.FromSpan(md5Bytes);
+        byte[] sha256Bytes = sha256.ToArray();
+        var key = Sha256Key.FromSpan(sha256Bytes);
         _rwLock.EnterWriteLock();
         try
         {
-            if (!ContainsUnsafe(key, md5Bytes))
+            if (!ContainsUnsafe(key, sha256Bytes))
                 return false;
-            AppendWalRecordUnsafe(key, md5Bytes, FlagTombstone, 255, 0, -1, 0, [], flushToDisk);
+            AppendWalRecordUnsafe(key, FlagTombstone, 255, 0, -1, 0, [], flushToDisk);
             _hotCache?.TryRemove(key, out _);
             return true;
         }
@@ -567,7 +587,7 @@ public sealed class BeatmapStore : IDisposable
     }
 
     /// <summary>
-    /// Minor Compaction: flush all live L0 WAL records into a brand-new solid-grouped L1 BME2 shard.
+    /// Minor Compaction: flush all live L0 WAL records into a brand-new solid-grouped L1 BME3 shard.
     /// Any tombstones masking keys in older L1 shards are preserved in the freshly compacted WAL.
     /// </summary>
     public CompactionStats FlushWalToShard()
@@ -577,8 +597,8 @@ public sealed class BeatmapStore : IDisposable
         try
         {
             var gpEntries = new List<BmeV2Archive.StreamEntry>();
-            var aspEntries = new List<(byte[] Md5, Func<byte[]> LoadRaw)>();
-            var keepTombstones = new List<Md5Key>();
+            var aspEntries = new List<(byte[] Sha256, Func<byte[]> LoadRaw)>();
+            var keepTombstones = new List<Sha256Key>();
             int droppedTombstones = 0;
 
             int orderIdx = 0;
@@ -602,17 +622,17 @@ public sealed class BeatmapStore : IDisposable
                 }
 
                 byte[] payloadCopy = ReadWalPayload(we);
-                byte[] md5Bytes = key.ToBytes();
+                byte[] sha256Bytes = key.ToBytes();
                 if ((we.Flags & FlagAspireRaw) != 0)
                 {
                     var backend = (we.Flags & FlagBrotli) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
-                    aspEntries.Add((md5Bytes, () => BmeV2Archive.DecompressRawPayload(payloadCopy, backend)));
+                    aspEntries.Add((sha256Bytes, () => BmeV2Archive.DecompressRawPayload(payloadCopy, backend)));
                 }
                 else
                 {
                     int bid = we.Bid, setId = we.SetId;
                     gpEntries.Add(new BmeV2Archive.StreamEntry(
-                        md5Bytes, we.Mode, we.KeyCount, setId, bid, orderIdx++,
+                        sha256Bytes, we.Mode, we.KeyCount, setId, bid, orderIdx++,
                         () => BmeV2Archive.DecodeSingleMap(payloadCopy).ToParsed(bid, setId)));
                 }
             }
@@ -649,7 +669,7 @@ public sealed class BeatmapStore : IDisposable
     }
 
     /// <summary>
-    /// Major Compaction: merge ALL L1 shards + live L0 WAL records into ONE fresh, optimally grouped BME2 shard,
+    /// Major Compaction: merge ALL L1 shards + live L0 WAL records into ONE fresh, optimally grouped BME3 shard,
     /// physically reclaiming all tombstones and shadowed duplicates, then atomically swapping manifest.json.
     /// </summary>
     public CompactionStats CompactAll()
@@ -659,9 +679,9 @@ public sealed class BeatmapStore : IDisposable
         try
         {
             int inputShards = _shards.Count;
-            var seen = new HashSet<Md5Key>();
+            var seen = new HashSet<Sha256Key>();
             var gpEntries = new List<BmeV2Archive.StreamEntry>();
-            var aspEntries = new List<(byte[] Md5, Func<byte[]> LoadRaw)>();
+            var aspEntries = new List<(byte[] Sha256, Func<byte[]> LoadRaw)>();
             int tombstonesReclaimed = 0;
 
             // 1. Newest source first: L0 WAL
@@ -675,17 +695,17 @@ public sealed class BeatmapStore : IDisposable
                     continue;
                 }
                 byte[] payloadCopy = ReadWalPayload(we);
-                byte[] md5Bytes = key.ToBytes();
+                byte[] sha256Bytes = key.ToBytes();
                 if ((we.Flags & FlagAspireRaw) != 0)
                 {
                     var backend = (we.Flags & FlagBrotli) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
-                    aspEntries.Add((md5Bytes, () => BmeV2Archive.DecompressRawPayload(payloadCopy, backend)));
+                    aspEntries.Add((sha256Bytes, () => BmeV2Archive.DecompressRawPayload(payloadCopy, backend)));
                 }
                 else
                 {
                     int bid = we.Bid, setId = we.SetId;
                     gpEntries.Add(new BmeV2Archive.StreamEntry(
-                        md5Bytes, we.Mode, we.KeyCount, setId, bid, sourceOrder++,
+                        sha256Bytes, we.Mode, we.KeyCount, setId, bid, sourceOrder++,
                         () => BmeV2Archive.DecodeSingleMap(payloadCopy).ToParsed(bid, setId)));
                 }
             }
@@ -710,22 +730,17 @@ public sealed class BeatmapStore : IDisposable
 
                 foreach (var (idx, _, _) in shardMaps)
                 {
-                    var md5Span = arch.GetIndexedMd5Span(idx);
-                    var key = Md5Key.FromSpan(md5Span);
+                    var sha256Span = arch.GetIndexedKeySpan(idx);
+                    var key = Sha256Key.FromSpan(sha256Span);
                     if (!seen.Add(key)) continue;
 
-                    byte[] md5Bytes = md5Span.ToArray();
-                    // Read minimal mode/keyCount? Avoid decoding everything upfront by reading lazily only if needed —
-                    // Wait: WriteStreaming needs (Mode, KeyCount) for grouping! Decode once cheaply?
-                    // Better: decode header-only OR decode in parallel? For Compaction, decoding 1 shard is fast,
-                    // let's peek Mode/KeyCount via TryGetGameplay on demand if small, or batch-scan!
-                    // Here we decode lightweight metadata via arch.TryGetGameplay inside batch? Wait: we only need Mode/KeyCount
-                    // to keep groups homogeneous by Mode! Let's decode Mode/KeyCount in parallel across shardMaps below.
+                    byte[] sha256Bytes = sha256Span.ToArray();
+                    // Load the grouping metadata in parallel after collecting all live rows.
                     gpEntries.Add(new BmeV2Archive.StreamEntry(
-                        md5Bytes, -1, 0, -1, 0, sourceOrder++,
+                        sha256Bytes, -1, 0, -1, 0, sourceOrder++,
                         () =>
                         {
-                            if (!arch.TryGetGameplay(md5Bytes, out var dm) || dm == null)
+                            if (!arch.TryGetGameplay(sha256Bytes, out var dm) || dm == null)
                                 throw new InvalidDataException("Shard missing gameplay entry during compaction.");
                             return dm.ToParsed();
                         }));
@@ -733,13 +748,13 @@ public sealed class BeatmapStore : IDisposable
 
                 for (int ai = 0; ai < arch.AspireCount; ai++)
                 {
-                    var md5Span = arch.GetAspireMd5Span(ai);
-                    var key = Md5Key.FromSpan(md5Span);
+                    var sha256Span = arch.GetAspireKeySpan(ai);
+                    var key = Sha256Key.FromSpan(sha256Span);
                     if (!seen.Add(key)) continue;
-                    byte[] md5Bytes = md5Span.ToArray();
-                    aspEntries.Add((md5Bytes, () =>
+                    byte[] sha256Bytes = sha256Span.ToArray();
+                    aspEntries.Add((sha256Bytes, () =>
                     {
-                        if (!arch.TryGetAspireRaw(md5Bytes, out var raw) || raw == null)
+                        if (!arch.TryGetAspireRaw(sha256Bytes, out var raw) || raw == null)
                             throw new InvalidDataException("Shard missing aspire entry during compaction.");
                         return raw;
                     }));
@@ -808,13 +823,13 @@ public sealed class BeatmapStore : IDisposable
         }
     }
 
-    public List<byte[]> SampleAllMd5s(int maxCount, int seed = 2026)
+    public List<byte[]> SampleGameplayKeys(int maxCount, int seed = 2026)
     {
         _rwLock.EnterReadLock();
         try
         {
             var live = new List<byte[]>();
-            var seen = new HashSet<Md5Key>();
+            var seen = new HashSet<Sha256Key>();
             foreach (var (k, we) in _walIndex)
             {
                 seen.Add(k);
@@ -826,8 +841,8 @@ public sealed class BeatmapStore : IDisposable
                 var arch = _shards[si].Archive;
                 for (int i = 0; i < arch.MapCount; i++)
                 {
-                    var sp = arch.GetIndexedMd5Span(i);
-                    var k = Md5Key.FromSpan(sp);
+                    var sp = arch.GetIndexedKeySpan(i);
+                    var k = Sha256Key.FromSpan(sp);
                     if (seen.Add(k)) live.Add(sp.ToArray());
                 }
             }
@@ -844,12 +859,12 @@ public sealed class BeatmapStore : IDisposable
         }
     }
 
-    private bool ContainsUnsafe(Md5Key key, ReadOnlySpan<byte> md5)
+    private bool ContainsUnsafe(Sha256Key key, ReadOnlySpan<byte> sha256)
     {
         if (_walIndex.TryGetValue(key, out var we))
             return (we.Flags & FlagTombstone) == 0;
         for (int i = _shards.Count - 1; i >= 0; i--)
-            if (_shards[i].Archive.Contains(md5))
+            if (_shards[i].Archive.Contains(sha256))
                 return true;
         return false;
     }
@@ -862,7 +877,7 @@ public sealed class BeatmapStore : IDisposable
         return c;
     }
 
-    private void CachePut(Md5Key key, DecodedBeatmap bm)
+    private void CachePut(Sha256Key key, DecodedBeatmap bm)
     {
         if (_hotCache == null || _hotCacheOrder == null) return;
         if (_hotCache.TryAdd(key, bm))
@@ -888,18 +903,18 @@ public sealed class BeatmapStore : IDisposable
     }
 
     private void AppendWalRecordUnsafe(
-        Md5Key key, ReadOnlySpan<byte> md5, byte flags, byte mode, byte keyCount,
+        Sha256Key key, byte flags, byte mode, byte keyCount,
         int setId, int bid, ReadOnlySpan<byte> payload, bool flushToDisk)
     {
         int recLen = WalRecordHeaderSize + payload.Length + 4;
         byte[] frame = new byte[recLen];
-        md5.CopyTo(frame);
-        frame[16] = flags;
-        frame[17] = mode;
-        frame[18] = keyCount;
-        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(19), setId);
-        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(23), bid);
-        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(27), payload.Length);
+        key.WriteTo(frame);
+        frame[KeySize] = flags;
+        frame[KeySize + 1] = mode;
+        frame[KeySize + 2] = keyCount;
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(KeySize + 3), setId);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(KeySize + 7), bid);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(KeySize + 11), payload.Length);
         payload.CopyTo(frame.AsSpan(WalRecordHeaderSize));
         uint crc = ComputeCrc32(frame.AsSpan(0, WalRecordHeaderSize + payload.Length));
         BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(WalRecordHeaderSize + payload.Length), crc);
@@ -907,13 +922,13 @@ public sealed class BeatmapStore : IDisposable
         long payloadOff = _walLength + WalRecordHeaderSize;
         _walStream.Seek(_walLength, SeekOrigin.Begin);
         _walStream.Write(frame);
-        if (flushToDisk) _walStream.Flush(flushToDisk: false);
+        if (flushToDisk) _walStream.Flush(flushToDisk: true);
         _walLength += recLen;
 
         _walIndex[key] = new WalEntry(payloadOff, payload.Length, flags, mode, keyCount, setId, bid);
     }
 
-    private void RewriteWalWithTombstonesUnsafe(List<Md5Key> tombstones)
+    private void RewriteWalWithTombstonesUnsafe(List<Sha256Key> tombstones)
     {
         _walReadHandle.Dispose();
         _walStream.Dispose();
@@ -927,14 +942,14 @@ public sealed class BeatmapStore : IDisposable
             {
                 frame.Clear();
                 tk.WriteTo(frame);
-                frame[16] = FlagTombstone;
-                frame[17] = 255;
-                BinaryPrimitives.WriteInt32LittleEndian(frame[19..], -1);
+                frame[KeySize] = FlagTombstone;
+                frame[KeySize + 1] = 255;
+                BinaryPrimitives.WriteInt32LittleEndian(frame[(KeySize + 3)..], -1);
                 uint crc = ComputeCrc32(frame[..WalRecordHeaderSize]);
                 BinaryPrimitives.WriteUInt32LittleEndian(frame[WalRecordHeaderSize..], crc);
                 fs.Write(frame);
             }
-            fs.Flush(flushToDisk: false);
+            fs.Flush(flushToDisk: true);
         }
 
         File.Move(tmpWal, _walPath, overwrite: true);
@@ -945,7 +960,7 @@ public sealed class BeatmapStore : IDisposable
     private void OpenAndReplayWal(out FileStream writeStream, out SafeFileHandle readHandle, out long validLength, out int truncatedCount)
     {
         truncatedCount = 0;
-        if (!File.Exists(_walPath) || new FileInfo(_walPath).Length < WalMagic.Length)
+        if (!File.Exists(_walPath))
         {
             using var init = new FileStream(_walPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             init.Write(WalMagic);
@@ -954,9 +969,12 @@ public sealed class BeatmapStore : IDisposable
         writeStream = new FileStream(_walPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 65536);
         long fileLen = writeStream.Length;
         byte[] magic = new byte[4];
-        writeStream.ReadExactly(magic);
-        if (!magic.AsSpan().SequenceEqual(WalMagic))
-            throw new InvalidDataException($"Invalid WAL magic in {_walPath}");
+        if (writeStream.ReadAtLeast(magic, magic.Length, throwOnEndOfStream: false) != magic.Length ||
+            !magic.AsSpan().SequenceEqual(WalMagic))
+        {
+            writeStream.Dispose();
+            throw new InvalidDataException(RebuildMessage);
+        }
 
         long pos = 4;
         byte[] hdr = new byte[WalRecordHeaderSize];
@@ -971,7 +989,7 @@ public sealed class BeatmapStore : IDisposable
             }
             writeStream.Seek(pos, SeekOrigin.Begin);
             writeStream.ReadExactly(hdr);
-            int payloadLen = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(27));
+            int payloadLen = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(KeySize + 11));
             if (payloadLen < 0 || payloadLen > 64 * 1024 * 1024 || pos + WalRecordHeaderSize + payloadLen + 4 > fileLen)
             {
                 truncatedCount++;
@@ -990,12 +1008,12 @@ public sealed class BeatmapStore : IDisposable
                 break;
             }
 
-            var key = Md5Key.FromSpan(hdr.AsSpan(0, 16));
-            byte flags = hdr[16];
-            byte mode = hdr[17];
-            byte keyCount = hdr[18];
-            int setId = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(19));
-            int bid = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(23));
+            var key = Sha256Key.FromSpan(hdr.AsSpan(0, KeySize));
+            byte flags = hdr[KeySize];
+            byte mode = hdr[KeySize + 1];
+            byte keyCount = hdr[KeySize + 2];
+            int setId = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(KeySize + 3));
+            int bid = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(KeySize + 7));
             _walIndex[key] = new WalEntry(pos + WalRecordHeaderSize, payloadLen, flags, mode, keyCount, setId, bid);
             pos += WalRecordHeaderSize + payloadLen + 4;
         }

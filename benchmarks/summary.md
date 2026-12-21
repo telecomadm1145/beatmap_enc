@@ -187,3 +187,27 @@ PyTorch CPU 单线程串行推理 1,000 物件耗时：`TinyMLP` `128.56 ms/map`
 同期修复后 `server-074-fixed.zip`（19,977 张，873.81 MiB，流式打包 + `--aspire fallback`）对照：
 - 默认模式（`grp=64, brotli-11`, `19,913` clean + `64` fallback）：**`45.897 MiB`**（`19.04×` vs 总原始），峰值内存 `432.8 MiB`，`19,913+64` 全量零误差校验，`p50 = 710.3 µs`。
 - `--keep-converts`（`grp=64, brotli-11`, `19,913` clean + `64` fallback）：**`49.069 MiB`**（`17.81×` vs 总原始），峰值内存 `477.9 MiB`，`19,913+64` 全量零误差校验，`p50 = 726.9 µs`。
+
+## 9. BME3 / SHA-256 回归
+
+在 .NET 10 Release 下使用内置先验、64 张一组、`--keep-converts --aspire fallback`。验证按原始文件的 SHA-256 查询，结构化谱面走玩法比对，回退谱面逐字节比对。两个样本的最大滑条长度误差均为 0 px。非同配置的旧表仅供历史参考。
+
+| 来源 | 配置 | 结构化 | 原文回退 | 文件字节 | 相同载荷下索引增加字节 |
+|---|---|---:|---:|---:|---:|
+| ranked.zip | Zstd-15 | 202,072 | 81 | 322,682,576 | 3,234,448 |
+| server-074-fixed.zip | Brotli-11 | 19,913 | 64 | 51,819,720 | 319,632 |
+
+以 Ranked 为基础分片，追加 server-074 时有 8 个原文件完全重复。其余 19,969 个写入 WAL，用时 16.508 秒。小合并耗时 8.325 秒，合并后两个分片共 357.929 MiB，逐项核对得到 222,122 个不同的原文件键。关闭热缓存重开后对 1,000 次随机玩法查询计时，预热一轮后 p50 / p95 / p99 为 342.0 / 925.2 / 1,307.3 μs。查询时间不包含 PP 计算。
+
+```powershell
+dotnet build -c Release
+$cli = "src/BeatmapEnc.Cli/bin/Release/net10.0/BeatmapEnc.Cli.dll"
+dotnet $cli pack ranked.zip ranked-sha256.bme --backend zstd --quality 15 --keep-converts --aspire fallback
+dotnet $cli pack server-074-fixed.zip server-074-sha256.bme --keep-converts --aspire fallback
+dotnet $cli verify ranked-sha256.bme --zip ranked.zip --queries 1000
+dotnet $cli verify server-074-sha256.bme --zip server-074-fixed.zip --queries 1000
+dotnet $cli store init store-sha256 --base ranked-sha256.bme --keep-converts
+dotnet $cli store put store-sha256 server-074-fixed.zip
+dotnet $cli store compact store-sha256
+dotnet $cli store bench store-sha256 --queries 1000
+```

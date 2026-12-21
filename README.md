@@ -2,9 +2,9 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A domain-specific **columnar + CABAC predictive beatmap codec (`SOAv3`)**, **MD5-indexed archive container (`BME2`)**, and **LSM tiered storage engine (`BeatmapStore`)** for osu! (`.osu`) beatmaps, written in pure managed **C# / .NET 10**.
+A domain-specific **columnar + CABAC predictive beatmap codec (`SOAv3`)**, **SHA-256-indexed archive container (`BME3`)**, and **LSM tiered storage engine (`BeatmapStore`)** for osu! (`.osu`) beatmaps, written in pure managed **C# / .NET 10**.
 
-> **Headline result on all 202,153 pre-2024 Ranked osu! beatmaps (`5.171 GiB` raw / `1.409 GiB` ZIP / `119.0M` HitObjects):**
+> **Historical BME2 result on all 202,153 pre-2024 Ranked osu! beatmaps (`5.171 GiB` raw / `1.409 GiB` ZIP / `119.0M` HitObjects):**
 > - Compressed to **`276.9 MiB`** (`19.12×` vs raw, **`5.21×` smaller than ZIP**, **`1,436 B/map`**) with `0 px` slider-length error.
 > - **`284.3 MiB`** (`18.63×`) with `Zstd-15` at **`p50 = 299.3 µs`** random MD5 full-beatmap decode (`0.15 s` archive open).
 > - **`302.2 MiB`** (`17.52×`) with `--keep-converts` (verified **0/3,000 diffs** on real `osu.Game` Taiko, Catch NM/HR, and Mania converters).
@@ -27,7 +27,7 @@ A domain-specific **columnar + CABAC predictive beatmap codec (`SOAv3`)**, **MD5
 - **Pretrained 135k-Ranked CABAC prior**: Embedded as a `13,153 B` Brotli-11 resource (`CabacPrior.RankedPretrained`). Supports `--prior pretrained|train`, skips corpus prior training by default, and powers stateless single-map compression (`BmeV2Archive.EncodeSingleMap` / `DecodeSingleMap`).
 - **LSM Tiered Storage Engine (`BeatmapStore`)**:
   - **L0 (`delta.wal`)**: CRC32-framed append-only WAL with torn-tail crash recovery, live deduplication, tombstones, and encode-outside-write-lock concurrency.
-  - **L1 (`shards/shard_NNNNNN.bme`)**: Immutable solid-grouped `BME2` shards with zero-reencode import of existing archives (`ImportBaseShard`).
+  - **L1 (`shards/shard_NNNNNN.bme`)**: Immutable solid-grouped `BME3` shards with zero-reencode import of BME3 archives (`ImportBaseShard`).
   - **Compaction**: Atomic `manifest.json` swaps, Minor Compaction (`FlushWalToShard` preserving L1 tombstones), and Major Compaction (`CompactAll` physically reclaiming tombstones and duplicates).
 - **Minimal dependencies**: Pure managed .NET 10 (`System.IO.Compression.BrotliEncoder` built-in + `ZstdSharp.Port` pure-C# Zstd — zero native DLLs, cross-platform across Windows, Linux, macOS, Android, and iOS).
 
@@ -55,12 +55,18 @@ Both QR cards below use RFC 9285 Base45 in native QR Alphanumeric mode (`BME3:<B
 
 ## Quick Start (.NET 10)
 
+## BME3 migration
+
+The default packer indexes SHA-256 over the original .osu bytes including BOM and line endings. Pass 64 hex digits to store get/delete. The gameplay and raw fallback rows are 38 and 44 bytes respectively (+16 bytes each over BME2). The benchmark tables below describe earlier formats.
+
+BmeV2Archive reads old BME2 archives by MD5 and new BME3 archives by SHA-256. Check IsLegacy before selecting a key. BeatmapStore requires BME3 shards, manifest version 2 and a BMW2 WAL. Keep the old directory intact. Repack and verify the original ZIP, then initialise a fresh store and replay live additions and deletions from authoritative records. Structured maps preserve gameplay only. Re-serialising a decoded map cannot recover the original file digest. Keep originals, version IDs and any legacy MD5 aliases separately.
+
 ### CLI Usage
 
 ```bash
 dotnet build -c Release BeatmapEnc.slnx
 
-# 1. Pack a beatmap corpus into a single MD5-indexed BME2 archive (streaming, low RAM)
+# 1. Pack a beatmap corpus into a single SHA-256-indexed BME3 archive (streaming, low RAM)
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack ranked.zip ranked_z15.bme \
   --backend zstd --quality 15 --group-size 64 --aspire fallback
 
@@ -72,15 +78,15 @@ dotnet run --project src/BeatmapEnc.Cli -c Release -- pack ranked.zip ranked_b11
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack ranked.zip ranked_converts.bme \
   --backend brotli --quality 11 --group-size 64 --keep-converts --aspire fallback
 
-# 2. Full round-trip verification + random MD5 lookup benchmark (auto-detects BME1/BME2)
+# 2. Full round-trip verification + lookup benchmark (auto-detects BME1/BME2/BME3)
 dotnet run --project src/BeatmapEnc.Cli -c Release -- verify ranked_z15.bme \
   --zip ranked.zip --queries 10000
 
-# 3. LSM Tiered Storage Engine (L1 immutable BME2 shards + L0 writable CRC32 WAL)
+# 3. LSM Tiered Storage Engine (L1 immutable BME3 shards + L0 writable CRC32 WAL)
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store init ./my_store --base ranked_z15.bme --backend zstd --quality 15
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store put ./my_store incoming_maps.zip   # or a single .osu / directory
-dotnet run --project src/BeatmapEnc.Cli -c Release -- store get ./my_store <md5_hex> --out restored.osu
-dotnet run --project src/BeatmapEnc.Cli -c Release -- store delete ./my_store <md5_hex>
+dotnet run --project src/BeatmapEnc.Cli -c Release -- store get ./my_store <sha256_hex> --out restored.osu
+dotnet run --project src/BeatmapEnc.Cli -c Release -- store delete ./my_store <sha256_hex>
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store compact ./my_store                # Minor: WAL -> new L1 shard
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store compact ./my_store --major        # Major: merge all + reclaim tombstones
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store status ./my_store
@@ -92,16 +98,16 @@ dotnet run --project src/BeatmapEnc.Cli -c Release -- store bench ./my_store --q
 ```csharp
 using BeatmapEnc;
 
-// 1) Read-only MD5-indexed BME2 archive
+// 1) Read-only SHA-256-indexed BME3 archive
 using var archive = new BmeV2Archive("ranked_z15.bme");
-byte[] md5 = Convert.FromHexString("0123456789abcdef0123456789abcdef");
+byte[] sha256 = System.Security.Cryptography.SHA256.HashData(rawOsuBytes);
 
-if (archive.TryGetGameplay(md5, out var beatmap))
+if (archive.TryGetGameplay(sha256, out var beatmap))
 {
     // Serialize back to .osu text for osu.Game LegacyBeatmapDecoder, or consume DecodedBeatmap directly
     string osuText = OsuParser.ToOsuText(beatmap!);
 }
-else if (archive.TryGetAspireRaw(md5, out var rawOsu))
+else if (archive.TryGetAspireRaw(sha256, out var rawOsu))
 {
     // Exact original bytes for --aspire fallback entries
 }
@@ -119,7 +125,7 @@ using var store = BeatmapStore.OpenOrCreate("./my_store", new BeatmapStoreOption
     KeepConverts = true,
 });
 store.Put(rawOsuBytes, beatmapId);
-if (store.TryGetGameplay(md5, out var bm)) { /* sub-millisecond decode */ }
+if (store.TryGetGameplay(sha256, out var bm)) { /* sub-millisecond decode */ }
 store.FlushWalToShard(); // Minor compaction
 ```
 
@@ -187,8 +193,8 @@ beatmap_enc/
 │   │   ├── BitPrimitives.cs             # Span<byte> uvarint/svarint/zz1/zz2/bitpack/nibble/cf2
 │   │   ├── RangeCoder.cs                # 32-bit carry-propagating binary range coder & PAQ LUTs
 │   │   ├── SoaV3Codec.cs                # SOAv3 4-mode codec (CABAC + D4-LZ77 + slider geometry)
-│   │   ├── BmeV2Container.cs            # BME2 container, streaming packer, stateless single-map API
-│   │   ├── BeatmapStore.cs              # LSM tiered storage engine (L0 WAL + L1 BME2 + compaction)
+│   │   ├── BmeV2Container.cs            # BME3/BME2 container, streaming packer, stateless single-map API
+│   │   ├── BeatmapStore.cs              # LSM tiered storage engine (L0 WAL + L1 BME3 + compaction)
 │   │   ├── SoaV2Codec.cs                # Legacy SOAv2 codec & Verify() round-trip validator
 │   │   └── BmeContainer.cs              # Legacy BME1 container
 │   └── BeatmapEnc.Cli/

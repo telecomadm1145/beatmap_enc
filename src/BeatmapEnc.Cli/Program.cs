@@ -30,8 +30,8 @@ static int PrintUsage()
           BeatmapEnc.Cli verify <archive.bme> [--zip <input.zip>] [--queries 3000]
           BeatmapEnc.Cli store init <dir> [--base <existing.bme>] [--move-base] [--backend zstd|brotli] [--quality 15] [--group-size 64] [--keep-converts]
           BeatmapEnc.Cli store put <dir> <file.osu|folder|input.zip> [--limit N]
-          BeatmapEnc.Cli store get <dir> <md5_hex> [--out <out.osu>]
-          BeatmapEnc.Cli store delete <dir> <md5_hex>
+          BeatmapEnc.Cli store get <dir> <sha256_hex> [--out <out.osu>]
+          BeatmapEnc.Cli store delete <dir> <sha256_hex>
           BeatmapEnc.Cli store compact <dir> [--major]
           BeatmapEnc.Cli store status <dir>
           BeatmapEnc.Cli store bench <dir> [--queries 5000] [--cache 0]
@@ -104,6 +104,7 @@ static int RunPack(string[] argv)
                 throw new ArgumentException($"Unknown option: {argv[i]}");
         }
     }
+    if (format is not ("v2" or "v3")) throw new ArgumentException("Expected --format v3 (BME3) or legacy v2 (BME1).");
     if (format == "v3" && !layoutSet) layout = BmeLayout.GroupPcol;
     if (format == "v3" && !qualitySet) quality = backend == BmeBackend.Brotli ? 11 : zstdLevel;
 
@@ -115,7 +116,7 @@ static int RunPack(string[] argv)
         var stats3 = res3.Stats;
         var report3 = new
         {
-            format = "BME2/SOAv3",
+            format = "BME3/SOAv3",
             stats3.Path,
             layout = stats3.Layout.ToString(),
             backend = stats3.Backend.ToString(),
@@ -129,7 +130,7 @@ static int RunPack(string[] argv)
             stats3.GroupCount,
             stats3.AspireCount,
             stats3.PriorBytes,
-            stats3.Md5IndexBytes,
+            stats3.GameplayIndexBytes,
             stats3.TableBytes,
             stats3.PayloadBytes,
             stats3.TotalBytes,
@@ -238,7 +239,7 @@ static int RunVerify(string[] argv)
 
     byte[] magic4 = new byte[4];
     using (var fs = File.OpenRead(bmePath)) fs.ReadExactly(magic4);
-    if (magic4.SequenceEqual("BME2"u8))
+    if (magic4.SequenceEqual("BME2"u8) || magic4.SequenceEqual("BME3"u8))
         return RunVerifyV2(bmePath, zipPath, queries);
 
     var sw = Stopwatch.StartNew();
@@ -346,7 +347,7 @@ static int RunVerifyV2(string bmePath, string? zipPath, int queries)
     double openSec = sw.Elapsed.TotalSeconds;
     long fileSize = new FileInfo(bmePath).Length;
     Console.WriteLine(
-        $"Opened BME2 {bmePath} ({fileSize / (1024.0 * 1024.0):F3} MiB) in {openSec:F3}s | " +
+        $"Opened {arch.Format} {bmePath} ({fileSize / (1024.0 * 1024.0):F3} MiB) in {openSec:F3}s | " +
         $"layout={arch.Layout} backend={arch.Backend} grp={arch.GroupSize} group_cabac={arch.GroupCabac} builtin_prior={arch.UsesBuiltInPrior} " +
         $"snap_1e4={arch.Snap1e4} keep_converts={arch.KeepConverts} clean={arch.MapCount:N0} aspire={arch.AspireCount:N0} groups={arch.GroupCount:N0}");
 
@@ -364,19 +365,19 @@ static int RunVerifyV2(string bmePath, string? zipPath, int queries)
                 double localMax = 0.0;
                 foreach (var (bid, raw) in queue.GetConsumingEnumerable())
                 {
-                    byte[] md5 = MD5.HashData(raw);
+                    byte[] key = arch.IsLegacy ? MD5.HashData(raw) : SHA256.HashData(raw);
                     var orig = OsuParser.Parse(raw, bid, arch.KeepConverts);
                     if (OsuParser.IsAspire(orig))
                     {
                         if (arch.AspireCount > 0)
                         {
-                            if (!arch.TryGetAspireRaw(md5, out var gotRaw) || !gotRaw!.AsSpan().SequenceEqual(raw))
+                            if (!arch.TryGetAspireRaw(key, out var gotRaw) || !gotRaw!.AsSpan().SequenceEqual(raw))
                                 throw new InvalidDataException($"Aspire fallback mismatch bid={bid}");
                             Interlocked.Increment(ref nAsp);
                         }
                         continue;
                     }
-                    if (!arch.TryGetGameplay(md5, out var dec) || dec == null)
+                    if (!arch.TryGetGameplay(key, out var dec) || dec == null)
                         throw new InvalidDataException($"Missing clean map bid={bid}");
                     double err = SoaV2Codec.Verify(orig, dec, arch.Snap1e4, arch.KeepConverts);
                     if (err > localMax) localMax = err;
@@ -406,9 +407,10 @@ static int RunVerifyV2(string bmePath, string? zipPath, int queries)
 
     var rng = new Random(2026);
     int qn = Math.Min(queries, arch.MapCount);
-    byte[][] qMd5 = new byte[qn][];
+    if (qn <= 0) return 0;
+    byte[][] queryKeys = new byte[qn][];
     for (int i = 0; i < qn; i++)
-        qMd5[i] = arch.GetIndexedMd5(rng.Next(arch.MapCount));
+        queryKeys[i] = arch.GetIndexedKey(rng.Next(arch.MapCount));
 
     long[] tFull = new long[qn];
     double tickToUs = 1_000_000.0 / Stopwatch.Frequency;
@@ -417,14 +419,14 @@ static int RunVerifyV2(string bmePath, string? zipPath, int queries)
         for (int i = 0; i < qn; i++)
         {
             long s0 = Stopwatch.GetTimestamp();
-            _ = arch.TryGetGameplay(qMd5[i], out _);
+            _ = arch.TryGetGameplay(queryKeys[i], out _);
             long s1 = Stopwatch.GetTimestamp();
             if (rep == 1) tFull[i] = s1 - s0;
         }
     }
     Array.Sort(tFull);
     Console.WriteLine(
-        $"MD5 lookup bench ({qn:N0} queries, C# Release BME2): " +
+        $"{(arch.IsLegacy ? "MD5" : "SHA-256")} lookup bench ({qn:N0} queries, C# Release {arch.Format}): " +
         $"full(C# decode) p50={tFull[qn / 2] * tickToUs:F1}us p95={tFull[(int)(qn * 0.95)] * tickToUs:F1}us p99={tFull[(int)(qn * 0.99)] * tickToUs:F1}us");
     return 0;
 }
@@ -565,20 +567,20 @@ static int RunStore(string[] argv)
         case "get":
         {
             if (argv.Length < 3) return PrintUsage();
-            byte[] md5 = Convert.FromHexString(argv[2].Trim());
+            byte[] key = Sha256Key.FromHex(argv[2]).ToBytes();
             string? outPath = null;
             for (int i = 3; i < argv.Length; i++)
                 if (argv[i] == "--out") outPath = argv[++i];
             using var store = BeatmapStore.OpenOrCreate(dir);
             var sw = Stopwatch.StartNew();
-            if (store.TryGetGameplay(md5, out var bm) && bm != null)
+            if (store.TryGetGameplay(key, out var bm) && bm != null)
             {
                 double us = sw.Elapsed.TotalMicroseconds;
                 if (outPath != null) File.WriteAllText(outPath, OsuParser.ToOsuText(bm));
                 Console.WriteLine($"HIT gameplay ({us:F1}us): mode={bm.Mode} ver=v{bm.FormatVersion} objs={bm.HitObjects.Count} tps={bm.TimingPoints.Count} breaks={bm.Breaks.Count}");
                 return 0;
             }
-            if (store.TryGetAspireRaw(md5, out var raw) && raw != null)
+            if (store.TryGetAspireRaw(key, out var raw) && raw != null)
             {
                 double us = sw.Elapsed.TotalMicroseconds;
                 if (outPath != null) File.WriteAllBytes(outPath, raw);
@@ -591,9 +593,9 @@ static int RunStore(string[] argv)
         case "delete":
         {
             if (argv.Length < 3) return PrintUsage();
-            byte[] md5 = Convert.FromHexString(argv[2].Trim());
+            byte[] key = Sha256Key.FromHex(argv[2]).ToBytes();
             using var store = BeatmapStore.OpenOrCreate(dir);
-            bool ok = store.Delete(md5);
+            bool ok = store.Delete(key);
             Console.WriteLine(ok ? "DELETED (tombstone written)" : "NOT_FOUND");
             return ok ? 0 : 2;
         }
@@ -651,7 +653,7 @@ static int RunStore(string[] argv)
             var swOpen = Stopwatch.StartNew();
             using var store = BeatmapStore.OpenOrCreate(dir, new BeatmapStoreOptions { HotCacheCapacity = cacheCap });
             double openSec = swOpen.Elapsed.TotalSeconds;
-            var keys = store.SampleAllMd5s(queries, seed: 2026);
+            var keys = store.SampleGameplayKeys(queries, seed: 2026);
             int qn = keys.Count;
             long[] times = new long[qn];
             double tickToUs = 1_000_000.0 / Stopwatch.Frequency;
