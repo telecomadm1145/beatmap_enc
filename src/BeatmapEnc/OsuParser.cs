@@ -12,18 +12,25 @@ public static class OsuParser
         if (rawBytes.StartsWith(Bom))
             rawBytes = rawBytes[3..];
 
-        string text = Encoding.UTF8.GetString(rawBytes).Replace("\r\n", "\n");
+        string text = Encoding.UTF8.GetString(rawBytes);
+        if (text.IndexOf('\r') >= 0)
+            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         var bm = new ParsedBeatmap { BeatmapId = beatmapId };
 
         string[] lines = text.Split('\n');
         int startLine = 0;
-        if (lines.Length > 0)
+        while (startLine < lines.Length && lines[startLine].Trim().Length == 0)
+            startLine++;
+        if (startLine < lines.Length)
         {
-            string first = lines[0].Trim();
-            int vi = first.LastIndexOf('v');
-            if (vi >= 0 && int.TryParse(first[(vi + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ver))
-                bm.FormatVersion = ver;
-            startLine = 1;
+            string first = lines[startLine].Trim();
+            if (first.StartsWith("osu file format v", StringComparison.Ordinal))
+            {
+                int vi = first.LastIndexOf('v');
+                if (vi >= 0 && int.TryParse(first[(vi + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ver))
+                    bm.FormatVersion = ver;
+                startLine++;
+            }
         }
 
         string section = "";
@@ -164,11 +171,30 @@ public static class OsuParser
             bm.StackLeniency = sl;
     }
 
+    internal static bool IsRushCraftedTagValue(ReadOnlySpan<char> tagsValue)
+    {
+        // Matches Beamographic/rush RushBeatmapConverter:
+        // beatmap.Metadata.Tags.Split(" ").Any(tag => tag.Equals("crafted", StringComparison.OrdinalIgnoreCase))
+        int p = 0;
+        while (p <= tagsValue.Length)
+        {
+            int sp = tagsValue[p..].IndexOf(' ');
+            ReadOnlySpan<char> tok = sp >= 0 ? tagsValue.Slice(p, sp) : tagsValue[p..];
+            if (tok.Equals("crafted", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (sp < 0) break;
+            p += sp + 1;
+        }
+        return false;
+    }
+
     private static void ParseMetadata(string line, ParsedBeatmap bm)
     {
         if (!TrySplitKeyVal(line, out string k, out string v)) return;
         if (k == "BeatmapSetID" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sid))
             bm.BeatmapSetId = sid;
+        else if (k == "Tags" && !bm.IsRushCrafted && IsRushCraftedTagValue(v))
+            bm.IsRushCrafted = true;
     }
 
     private static void ParseDifficulty(string line, ParsedBeatmap bm, ref bool hasAr)
@@ -427,6 +453,9 @@ public static class OsuParser
         sb.Append("Mode: ").Append(bm.Mode).Append("\r\n");
         sb.Append("StackLeniency: ").Append(bm.StackLeniency.ToString("R", CultureInfo.InvariantCulture)).Append("\r\n\r\n");
 
+        if (bm.IsRushCrafted)
+            sb.Append("[Metadata]\r\nTags: crafted\r\n\r\n");
+
         sb.Append("[Difficulty]\r\n");
         sb.Append("HPDrainRate:").Append(bm.DrainRate.ToString("R", CultureInfo.InvariantCulture)).Append("\r\n");
         sb.Append("CircleSize:").Append(bm.CircleSize.ToString("R", CultureInfo.InvariantCulture)).Append("\r\n");
@@ -465,20 +494,21 @@ public static class OsuParser
             }
             else if (bm.Mode == 1)
             {
+                int nc = o.NewCombo ? 4 : 0;
                 if (o.Kind == ObjectKind.Circle)
                 {
                     int hs = ((o.TaikoFlags & 1) != 0 ? 8 : 0) | ((o.TaikoFlags & 2) != 0 ? 4 : 0);
-                    sb.Append("256,192,").Append(o.Time).Append(",1,").Append(hs).Append(",0:0:0:0:\r\n");
+                    sb.Append("256,192,").Append(o.Time).Append(',').Append(1 | nc).Append(',').Append(hs).Append(",0:0:0:0:\r\n");
                 }
                 else if (o.Kind == ObjectKind.Slider)
                 {
                     int hs = (o.TaikoFlags & 2) != 0 ? 4 : 0;
-                    sb.Append("256,192,").Append(o.Time).Append(",2,").Append(hs).Append(",L|356:192,")
+                    sb.Append("256,192,").Append(o.Time).Append(',').Append(2 | nc).Append(',').Append(hs).Append(",L|356:192,")
                       .Append(o.Slides).Append(',').Append(o.Length.ToString("R", CultureInfo.InvariantCulture)).Append("\r\n");
                 }
                 else
                 {
-                    sb.Append("256,192,").Append(o.Time).Append(",8,0,").Append(o.EndTime).Append(",0:0:0:0:\r\n");
+                    sb.Append("256,192,").Append(o.Time).Append(',').Append(8 | nc).Append(",0,").Append(o.EndTime).Append(",0:0:0:0:\r\n");
                 }
             }
             else
@@ -486,13 +516,14 @@ public static class OsuParser
                 int x = o.X;
                 int y = bm.Mode == 2 ? 192 : o.Y;
                 int hs = bm.Mode == 0 ? o.HitSoundWfc : 0;
+                int nc = o.NewCombo ? 4 : 0;
                 if (o.Kind == ObjectKind.Circle)
                 {
-                    sb.Append(x).Append(',').Append(y).Append(',').Append(o.Time).Append(",1,").Append(hs).Append(",0:0:0:0:\r\n");
+                    sb.Append(x).Append(',').Append(y).Append(',').Append(o.Time).Append(',').Append(1 | nc).Append(',').Append(hs).Append(",0:0:0:0:\r\n");
                 }
                 else if (o.Kind == ObjectKind.Slider)
                 {
-                    sb.Append(x).Append(',').Append(y).Append(',').Append(o.Time).Append(",2,").Append(hs).Append(',')
+                    sb.Append(x).Append(',').Append(y).Append(',').Append(o.Time).Append(',').Append(2 | nc).Append(',').Append(hs).Append(',')
                       .Append((char)o.CurveType);
                     foreach (var pt in o.Points!)
                         sb.Append('|').Append(pt.X).Append(':').Append(bm.Mode == 2 ? pt.Y + 192 : pt.Y);
@@ -510,7 +541,7 @@ public static class OsuParser
                 }
                 else
                 {
-                    sb.Append("256,192,").Append(o.Time).Append(",8,").Append(hs).Append(',').Append(o.EndTime).Append(",0:0:0:0:\r\n");
+                    sb.Append("256,192,").Append(o.Time).Append(',').Append(8 | nc).Append(',').Append(hs).Append(',').Append(o.EndTime).Append(",0:0:0:0:\r\n");
                 }
             }
         }

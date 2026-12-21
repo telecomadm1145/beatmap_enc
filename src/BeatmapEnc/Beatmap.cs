@@ -52,6 +52,7 @@ public sealed class ParsedBeatmap
     public int KeyCount = 4;
     public bool HasFracTime;
     public bool HasV128FracCoord;
+    public bool IsRushCrafted;
     public List<BreakPeriod> Breaks = new();
     public List<TimingPoint> TimingPoints = new();
     public List<ParsedHitObject> HitObjects = new();
@@ -72,6 +73,7 @@ public sealed class DecodedHitObject
     public int Y;               // std: y; catch/taiko/mania: 0
     public byte TaikoFlags;     // bit0=kat, bit1=big (mode 1 circles)
     public byte HitSoundWfc;    // mode 0 keep_converts: hitSound & 14 (Whistle|Finish|Clap)
+    public bool NewCombo;       // keep_converts (mode 0/1/2): raw (type & 4) != 0
     public byte CurveType;      // 'P','L','B','C'
     public PointI[]? Points;
     public int Slides;
@@ -85,6 +87,7 @@ public sealed class DecodedBeatmap
     public int FormatVersion;
     public int Mode;
     public bool KeepConverts;
+    public bool IsRushCrafted;
     public float StackLeniency = 0.7f;
     public float DrainRate;
     public float CircleSize;
@@ -116,6 +119,7 @@ public sealed class DecodedBeatmap
             SliderMultiplier = SliderMultiplier,
             SliderTickRate = SliderTickRate,
             KeyCount = Mode == 3 ? Math.Max(1, (int)Math.Round(CircleSize)) : 4,
+            IsRushCrafted = IsRushCrafted,
             Breaks = new List<BreakPeriod>(Breaks),
             TimingPoints = new List<TimingPoint>(TimingPoints.Count),
             HitObjects = new List<ParsedHitObject>(HitObjects.Count),
@@ -133,6 +137,7 @@ public sealed class DecodedBeatmap
                 Time = o.Time,
                 X = o.X,
                 Y = Mode == 0 ? o.Y : 0,
+                TypeFlags = o.NewCombo ? 4 : 0,
                 HitSound = hs,
                 CurveType = o.CurveType,
                 Points = o.Points,

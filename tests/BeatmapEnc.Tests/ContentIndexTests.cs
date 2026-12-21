@@ -136,13 +136,12 @@ public sealed class ContentIndexTests
         Assert.That(archive.TryGetAspireRaw(SHA256.HashData(raw), out var restored), Is.True);
         Assert.That(restored, Is.EqualTo(raw));
         Assert.Throws<ArgumentException>(() => archive.Contains(new byte[16]));
-        Assert.Throws<InvalidOperationException>(() => archive.GetIndexedMd5(0));
     }
 
     [Test]
-    public void LegacyArchiveReadOnlyAndOldWalNeverReplayedAsSha256()
+    public void LegacyArchiveMagicAndOldWalRejectedWithoutModifyingFiles()
     {
-        // Legacy BME2 with no gameplay entries, a single fallback row and an embedded payload.
+        // Legacy BME2 magic is rejected directly by BmeV2Archive (no MD5 compatibility layer).
         var raw = Map(100, "1000.5");
         var key = MD5.HashData(raw);
         var payload = BmeV2Archive.CompressRawPayload(raw, BmeBackend.Zstd, 3);
@@ -159,12 +158,7 @@ public sealed class ContentIndexTests
             w.Write(payload.Length);
             w.Write(payload);
         }
-        using (var old = new BmeV2Archive(Bundle))
-        {
-            Assert.That(old.GetAspireMd5(0), Is.EqualTo(key));
-            Assert.That(old.TryGetAspireRaw(key, out var result), Is.True);
-            Assert.That(result, Is.EqualTo(raw));
-        }
+        Assert.Throws<InvalidDataException>(() => { using var _ = new BmeV2Archive(Bundle); });
         using (var store = BeatmapStore.OpenOrCreate(StoreDir))
             Assert.Throws<InvalidDataException>(() => store.ImportBaseShard(Bundle, moveFile: true));
         Assert.That(File.Exists(Bundle), Is.True);
@@ -175,6 +169,119 @@ public sealed class ContentIndexTests
         Assert.That(File.ReadAllBytes(wal), Is.EqualTo(legacy));
         File.WriteAllText(Path.Combine(StoreDir, "manifest.json"), """{"Version":1}""");
         Assert.Throws<InvalidDataException>(() => BeatmapStore.OpenOrCreate(StoreDir));
+    }
+
+    [TestCase(BmeLayout.PerMap, false)]
+    [TestCase(BmeLayout.GroupPcol, false)]
+    [TestCase(BmeLayout.GroupPcol, true)]
+    public void NewComboAndRushCraftedRoundTripAcrossFormatsAndToOsuText(BmeLayout layout, bool groupCabac)
+    {
+        byte[] stdRaw = Encoding.UTF8.GetBytes(
+            "\r\n\r\nosu file format v14\r" +
+            "[General]\rMode: 0\r" +
+            "[Metadata]\rBeatmapID:1\rBeatmapSetID:10\rTags: alpha CRAFTED beta\r" +
+            "[Difficulty]\rCircleSize:4\rOverallDifficulty:5\rSliderMultiplier:1.4\rSliderTickRate:1\r" +
+            "[TimingPoints]\r0,500,4,2,0,100,1,0\r" +
+            "[HitObjects]\r" +
+            "100,192,1000,5,0,0:0:0:0:\r" +
+            "200,192,1500,1,2,0:0:0:0:\r" +
+            "256,192,2000,6,4,L|356:192,1,100,4|0\r" +
+            "256,192,3000,12,0,4000,0:0:0:0:\r");
+        byte[] taikoRaw = Encoding.UTF8.GetBytes("""
+            osu file format v14
+            [General]
+            Mode: 1
+            [Metadata]
+            BeatmapID:2
+            BeatmapSetID:20
+            Tags: handcrafted uncrafted crafted-map
+            [Difficulty]
+            CircleSize:4
+            OverallDifficulty:5
+            SliderMultiplier:1.4
+            SliderTickRate:1
+            [TimingPoints]
+            0,500,4,2,0,100,1,0
+            [HitObjects]
+            256,192,1000,5,0,0:0:0:0:
+            256,192,1500,1,8,0:0:0:0:
+            """);
+        byte[] catchRaw = Encoding.UTF8.GetBytes("""
+            osu file format v14
+            [General]
+            Mode: 2
+            [Metadata]
+            BeatmapID:3
+            BeatmapSetID:30
+            Tags: crafted
+            [Difficulty]
+            CircleSize:4
+            OverallDifficulty:5
+            SliderMultiplier:1.4
+            SliderTickRate:1
+            [TimingPoints]
+            0,500,4,2,0,100,1,0
+            [HitObjects]
+            120,192,1000,1,0,0:0:0:0:
+            240,192,1500,5,0,0:0:0:0:
+            """);
+
+        var stdOrig = OsuParser.Parse(stdRaw, 1, keepConverts: true);
+        var taikoOrig = OsuParser.Parse(taikoRaw, 2, keepConverts: true);
+        var catchOrig = OsuParser.Parse(catchRaw, 3, keepConverts: true);
+        Assert.That(stdOrig.FormatVersion, Is.EqualTo(14));
+        Assert.That(stdOrig.IsRushCrafted, Is.True);
+        Assert.That(taikoOrig.IsRushCrafted, Is.False);
+        Assert.That(catchOrig.IsRushCrafted, Is.True);
+
+        var entries = new List<(byte[] Sha256, ParsedBeatmap Bm)>
+        {
+            (SHA256.HashData(stdRaw), stdOrig),
+            (SHA256.HashData(taikoRaw), taikoOrig),
+            (SHA256.HashData(catchRaw), catchOrig),
+        };
+        BmeV2Archive.Write(Bundle, entries, layout, BmeBackend.Brotli, quality: 5, keepConverts: true, groupCabac: groupCabac);
+        using var arch = new BmeV2Archive(Bundle);
+
+        foreach (var (key, orig) in entries)
+        {
+            Assert.That(arch.TryGetGameplay(key, out var dec), Is.True);
+            SoaV3Codec.Verify(orig, dec!, snap1e4: false, keepConverts: true);
+            byte[] retext = Encoding.UTF8.GetBytes(OsuParser.ToOsuText(dec!));
+            var reparsed = OsuParser.Parse(retext, orig.BeatmapId, keepConverts: true);
+            SoaV3Codec.Verify(orig, reparsed.Mode == 0 ? BmeV2Archive.DecodeSingleMap(BmeV2Archive.EncodeSingleMap(reparsed, keepConverts: true)) : dec!, snap1e4: false, keepConverts: true);
+            Assert.That(reparsed.IsRushCrafted, Is.EqualTo(orig.IsRushCrafted));
+            Assert.That(reparsed.HitObjects.Select(o => (o.TypeFlags & 4) != 0),
+                Is.EqualTo(orig.HitObjects.Select(o => (o.TypeFlags & 4) != 0)));
+        }
+
+        // Single-map + BeatmapStore compaction round-trip
+        var single = BmeV2Archive.DecodeSingleMap(BmeV2Archive.EncodeSingleMap(stdOrig, keepConverts: true));
+        SoaV3Codec.Verify(stdOrig, single, keepConverts: true);
+
+        using (var store = BeatmapStore.OpenOrCreate(StoreDir, Options))
+        {
+            Assert.That(store.Put(stdRaw, 1), Is.EqualTo(PutStatus.InsertedGameplay));
+            Assert.That(store.Put(taikoRaw, 2), Is.EqualTo(PutStatus.InsertedGameplay));
+            store.FlushWalToShard();
+            store.CompactAll();
+            Assert.That(store.TryGetGameplay(SHA256.HashData(stdRaw), out var fromStore), Is.True);
+            SoaV3Codec.Verify(stdOrig, fromStore!, keepConverts: true);
+        }
+
+        // Core mode (keepConverts=false) still keeps IsRushCrafted in hdr flag bit, drops nc column.
+        var stdCoreOrig = OsuParser.Parse(stdRaw, 1, keepConverts: false);
+        var stdCoreDec = BmeV2Archive.DecodeSingleMap(BmeV2Archive.EncodeSingleMap(stdCoreOrig, keepConverts: false));
+        SoaV3Codec.Verify(stdCoreOrig, stdCoreDec, keepConverts: false);
+        Assert.That(stdCoreDec.IsRushCrafted, Is.True);
+        Assert.That(stdCoreDec.HitObjects.All(o => !o.NewCombo), Is.True);
+
+        // Verify catches IsRushCrafted and NewCombo mismatches.
+        single.IsRushCrafted = false;
+        Assert.Throws<InvalidDataException>(() => SoaV3Codec.Verify(stdOrig, single, keepConverts: true));
+        single.IsRushCrafted = true;
+        single.HitObjects[0].NewCombo = false;
+        Assert.Throws<InvalidDataException>(() => SoaV3Codec.Verify(stdOrig, single, keepConverts: true));
     }
 
     [Test]

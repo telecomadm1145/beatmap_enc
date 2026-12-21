@@ -7,7 +7,7 @@ namespace BeatmapEnc;
 
 /// <summary>
 /// Static corpus-trained CABAC prior probabilities (1-byte quantized per context, expanded to 12-bit [16..4080]).
-/// Stored once (~8-16 KiB Brotli-compressed) in the BME2 archive header so every map or group starts warm.
+/// Stored once (~8-16 KiB Brotli-compressed) in the BME3 archive header so every map or group starts warm.
 /// </summary>
 public sealed class CabacPrior
 {
@@ -92,6 +92,8 @@ public static class SoaV3Codec
         "kinds", "cx", "sl_ct", "sl_np", "sl_red", "sl_lo", "sl_ax", "sl_ay",
         // Mode 3 Mania (42..46)
         "m_mask", "m_hbits", "m_lndk", "m_lnef", "m_lnev",
+        // KeepConverts metadata (47)
+        "nc",
     ];
 
     public static readonly Dictionary<string, int> ColIdx = BuildColIdx();
@@ -451,7 +453,12 @@ public static class SoaV3Codec
 
         // --- Header ---
         var hdr = new List<byte>(48);
-        byte flags = (byte)((mode & 3) | (bm.StackLeniency != 0.7f ? 4 : 0) | (keepConverts ? 8 : 0) | ((snapDIdx & 7) << 4));
+        byte flags = (byte)(
+            (mode & 3) |
+            (bm.StackLeniency != 0.7f ? 4 : 0) |
+            (keepConverts ? 8 : 0) |
+            ((snapDIdx & 7) << 4) |
+            (bm.IsRushCrafted ? 128 : 0));
         hdr.Add((byte)(bm.FormatVersion & 0xFF));
         hdr.Add(flags);
         BitPrimitives.WriteSingleLE(hdr, bm.DrainRate);
@@ -623,6 +630,7 @@ public static class SoaV3Codec
             if (tkOv.Count > 0) cols["tk_ov"] = BitPrimitives.EncodeZz1(tkOv.ToArray());
             if (tkEv.Count > 0) { cols["tk_ef"] = BitPrimitives.PackBits(tkEf); cols["tk_ev"] = BitPrimitives.EncodeZz1(tkEv.ToArray()); }
             if (tkDs.Count > 0) cols["tk_ds"] = tkDs.ToArray();
+            if (keepConverts && EncodeNewCombo(bm.HitObjects) is { } nc1) cols["nc"] = nc1;
             return cols;
         }
 
@@ -737,6 +745,7 @@ public static class SoaV3Codec
                 foreach (long d in spDur) BitPrimitives.WriteSvar(spB, d);
                 cols["sp"] = spB.ToArray();
             }
+            if (keepConverts && EncodeNewCombo(bm.HitObjects) is { } nc2) cols["nc"] = nc2;
             return cols;
         }
 
@@ -803,6 +812,7 @@ public static class SoaV3Codec
                 st.EncodeMap(prep, enc);
                 cols["std_cabac"] = enc.Finish();
             }
+            if (keepConverts && EncodeNewCombo(bm.HitObjects) is { } nc0) cols["nc"] = nc0;
             return cols;
         }
     }
@@ -953,6 +963,7 @@ public static class SoaV3Codec
         bool hasSl = (flags & 4) != 0;
         bool keepConverts = (flags & 8) != 0;
         int snapD = SnapDChoices[(flags >> 4) & 7];
+        bool isRushCrafted = (flags & 128) != 0;
         int pos = 2;
         float hp = BinaryPrimitives.ReadSingleLittleEndian(hdr[pos..]); pos += 4;
         float cs = BinaryPrimitives.ReadSingleLittleEndian(hdr[pos..]); pos += 4;
@@ -976,7 +987,8 @@ public static class SoaV3Codec
 
         var bm = new DecodedBeatmap
         {
-            FormatVersion = ver, Mode = mode, KeepConverts = keepConverts, StackLeniency = stackLen,
+            FormatVersion = ver, Mode = mode, KeepConverts = keepConverts, IsRushCrafted = isRushCrafted,
+            StackLeniency = stackLen,
             DrainRate = hp, CircleSize = cs, OverallDifficulty = od, ApproachRate = ar,
             SliderMultiplier = sm, SliderTickRate = st,
         };
@@ -1266,6 +1278,7 @@ public static class SoaV3Codec
                     }
                 }
             }
+            ApplyNewCombo(bm, cols);
             return bm;
         }
 
@@ -1380,6 +1393,7 @@ public static class SoaV3Codec
                     }
                 }
             }
+            ApplyNewCombo(bm, cols);
             return bm;
         }
 
@@ -1397,8 +1411,156 @@ public static class SoaV3Codec
             var cabState = new StdCabacState(prior ?? new CabacPrior());
             var dec = new BinaryRangeDecoder(cols["std_cabac"]);
             cabState.DecodeMapFull(bm, nObj, segN, redList.ToArray(), snapD, slLk, slLf, spDurs, sm, keepConverts, -1, ref dec, false);
+            ApplyNewCombo(bm, cols);
             return bm;
         }
+    }
+
+    internal static byte[]? EncodeNewCombo(List<ParsedHitObject> objs)
+    {
+        int n = objs.Count;
+        if (n == 0) return null;
+        bool any = false;
+        byte[] flags = new byte[n];
+        for (int i = 0; i < n; i++)
+        {
+            if ((objs[i].TypeFlags & 4) != 0)
+            {
+                flags[i] = 1;
+                any = true;
+            }
+        }
+        return any ? BitPrimitives.PackBits(flags) : null;
+    }
+
+    internal static void ApplyNewCombo(DecodedBeatmap bm, Dictionary<string, byte[]> cols)
+    {
+        if (!cols.TryGetValue("nc", out byte[]? ncBuf)) return;
+        int n = bm.HitObjects.Count;
+        for (int i = 0; i < n; i++)
+            bm.HitObjects[i].NewCombo = BitPrimitives.GetBit(ncBuf, i);
+    }
+
+    public static double Verify(ParsedBeatmap orig, DecodedBeatmap dec, bool snap1e4 = false, bool keepConverts = false)
+    {
+        if (dec.FormatVersion != (orig.FormatVersion & 0xFF)) throw new InvalidDataException($"ver mismatch {orig.BeatmapId}");
+        if (dec.Mode != orig.Mode) throw new InvalidDataException($"mode mismatch {orig.BeatmapId}");
+        if (dec.IsRushCrafted != orig.IsRushCrafted) throw new InvalidDataException($"crafted tag mismatch {orig.BeatmapId}");
+        if (MathF.Abs(dec.StackLeniency - orig.StackLeniency) > 1e-6f) throw new InvalidDataException($"stackLen mismatch {orig.BeatmapId}");
+        if (BitConverter.SingleToInt32Bits(dec.DrainRate) != BitConverter.SingleToInt32Bits(orig.DrainRate)) throw new InvalidDataException($"HP mismatch {orig.BeatmapId}");
+        if (BitConverter.SingleToInt32Bits(dec.CircleSize) != BitConverter.SingleToInt32Bits(orig.CircleSize)) throw new InvalidDataException($"CS mismatch {orig.BeatmapId}");
+        if (BitConverter.SingleToInt32Bits(dec.OverallDifficulty) != BitConverter.SingleToInt32Bits(orig.OverallDifficulty)) throw new InvalidDataException($"OD mismatch {orig.BeatmapId}");
+        if (BitConverter.SingleToInt32Bits(dec.ApproachRate) != BitConverter.SingleToInt32Bits(orig.ApproachRate)) throw new InvalidDataException($"AR mismatch {orig.BeatmapId}");
+        if (dec.Breaks.Count != orig.Breaks.Count) throw new InvalidDataException($"Breaks count mismatch {orig.BeatmapId}");
+        for (int i = 0; i < orig.Breaks.Count; i++)
+            if (dec.Breaks[i] != orig.Breaks[i]) throw new InvalidDataException($"Break mismatch {orig.BeatmapId}");
+        if (keepConverts)
+        {
+            if (BitConverter.DoubleToInt64Bits(dec.SliderMultiplier) != BitConverter.DoubleToInt64Bits(orig.SliderMultiplier)) throw new InvalidDataException($"SM mismatch {orig.BeatmapId}");
+            if (BitConverter.DoubleToInt64Bits(dec.SliderTickRate) != BitConverter.DoubleToInt64Bits(orig.SliderTickRate)) throw new InvalidDataException($"ST mismatch {orig.BeatmapId}");
+        }
+        else
+        {
+            if (BitConverter.SingleToInt32Bits((float)dec.SliderMultiplier) != BitConverter.SingleToInt32Bits((float)orig.SliderMultiplier)) throw new InvalidDataException($"SM mismatch {orig.BeatmapId}");
+            if (BitConverter.SingleToInt32Bits((float)dec.SliderTickRate) != BitConverter.SingleToInt32Bits((float)orig.SliderTickRate)) throw new InvalidDataException($"ST mismatch {orig.BeatmapId}");
+        }
+
+        if (dec.TimingPoints.Count != orig.TimingPoints.Count) throw new InvalidDataException($"TP count mismatch {orig.BeatmapId}");
+        for (int i = 0; i < orig.TimingPoints.Count; i++)
+        {
+            var a = dec.TimingPoints[i];
+            var b = orig.TimingPoints[i];
+            if (a.Offset != b.Offset || a.Uninherited != b.Uninherited) throw new InvalidDataException($"TP off/u mismatch {orig.BeatmapId}");
+            if (a.Uninherited && a.Meter != b.Meter) throw new InvalidDataException($"TP meter mismatch {orig.BeatmapId}");
+            if (keepConverts && a.Kiai != b.Kiai) throw new InvalidDataException($"TP kiai mismatch {orig.BeatmapId}");
+            if (keepConverts)
+            {
+                if (BitConverter.DoubleToInt64Bits(a.BeatLength) != BitConverter.DoubleToInt64Bits(b.BeatLength))
+                    throw new InvalidDataException($"TP bl bits mismatch {orig.BeatmapId}: {a.BeatLength} vs {b.BeatLength}");
+            }
+            else if (Math.Abs(a.BeatLength - b.BeatLength) > Math.Max(1e-11, Math.Abs(b.BeatLength) * 1e-10))
+                throw new InvalidDataException($"TP bl mismatch {orig.BeatmapId}");
+        }
+
+        if (dec.HitObjects.Count != orig.HitObjects.Count) throw new InvalidDataException($"HO count mismatch {orig.BeatmapId}");
+        double maxErr = 0.0;
+        if (orig.Mode == 3)
+        {
+            var oS = orig.HitObjects.Select(o => (o.Time, o.X, o.Kind, o.Kind == ObjectKind.Hold ? o.EndTime : -1)).OrderBy(x => x).ToArray();
+            var dS = dec.HitObjects.Select(o => (o.Time, o.X, o.Kind, o.Kind == ObjectKind.Hold ? o.EndTime : -1)).OrderBy(x => x).ToArray();
+            for (int i = 0; i < oS.Length; i++)
+                if (oS[i] != dS[i]) throw new InvalidDataException($"Mania mismatch {orig.BeatmapId} at {i}");
+        }
+        else if (orig.Mode == 1)
+        {
+            for (int i = 0; i < orig.HitObjects.Count; i++)
+            {
+                var o = orig.HitObjects[i];
+                var d = dec.HitObjects[i];
+                if (d.Kind != o.Kind || d.Time != o.Time) throw new InvalidDataException($"Taiko mismatch {orig.BeatmapId}");
+                if (keepConverts && d.NewCombo != ((o.TypeFlags & 4) != 0))
+                    throw new InvalidDataException($"NC mismatch {orig.BeatmapId} at {i}");
+                if (o.Kind == ObjectKind.Circle)
+                {
+                    byte kt = (byte)(((o.HitSound & 10) != 0 ? 1 : 0) | ((o.HitSound & 4) != 0 ? 2 : 0));
+                    if (d.TaikoFlags != kt) throw new InvalidDataException($"Taiko flags mismatch {orig.BeatmapId}");
+                }
+                else if (o.Kind == ObjectKind.Slider)
+                {
+                    byte expBig = (byte)((o.HitSound & 4) != 0 ? 2 : 0);
+                    if (d.TaikoFlags != expBig) throw new InvalidDataException($"Taiko drumroll strong mismatch {orig.BeatmapId}");
+                    if (d.Slides != o.Slides || d.Length != o.Length) throw new InvalidDataException($"Taiko drumroll mismatch {orig.BeatmapId}");
+                }
+                else if (d.EndTime != o.EndTime) throw new InvalidDataException($"Taiko swell mismatch {orig.BeatmapId}");
+            }
+        }
+        else
+        {
+            for (int i = 0; i < orig.HitObjects.Count; i++)
+            {
+                var o = orig.HitObjects[i];
+                var d = dec.HitObjects[i];
+                if (d.Kind != o.Kind || d.Time != o.Time) throw new InvalidDataException($"HO mismatch {orig.BeatmapId} at {i}");
+                if (keepConverts && d.NewCombo != ((o.TypeFlags & 4) != 0))
+                    throw new InvalidDataException($"NC mismatch {orig.BeatmapId} at {i}");
+                if (keepConverts && orig.Mode == 0 && d.HitSoundWfc != (o.HitSound & 14))
+                    throw new InvalidDataException($"HS mismatch {orig.BeatmapId} at {i}");
+                if (o.Kind == ObjectKind.Circle)
+                {
+                    if (d.X != o.X || (orig.Mode == 0 && d.Y != o.Y)) throw new InvalidDataException($"Circle xy mismatch {orig.BeatmapId}");
+                }
+                else if (o.Kind == ObjectKind.Slider)
+                {
+                    if (d.X != o.X || (orig.Mode == 0 && d.Y != o.Y) || d.CurveType != o.CurveType || d.Slides != o.Slides)
+                        throw new InvalidDataException($"Slider header mismatch {orig.BeatmapId}");
+                    if (d.Points!.Length != o.Points!.Length) throw new InvalidDataException($"Slider pts len mismatch {orig.BeatmapId}");
+                    int yOff = orig.Mode == 0 ? 0 : o.Y;
+                    for (int q = 0; q < o.Points.Length; q++)
+                        if (d.Points[q].X != o.Points[q].X || d.Points[q].Y != o.Points[q].Y - yOff)
+                            throw new InvalidDataException($"Slider pt mismatch {orig.BeatmapId}");
+                    double err = Math.Abs(d.Length - o.Length);
+                    if (err > maxErr) maxErr = err;
+                    if (snap1e4)
+                    {
+                        if (err >= 1e-4) throw new InvalidDataException($"Slider len err {err} >= 1e-4 in {orig.BeatmapId}");
+                    }
+                    else if (BitConverter.DoubleToInt64Bits(d.Length) != BitConverter.DoubleToInt64Bits(o.Length))
+                        throw new InvalidDataException($"Slider len bits mismatch {orig.BeatmapId}");
+
+                    if (keepConverts && orig.Mode == 0)
+                    {
+                        byte hsWfc = (byte)(o.HitSound & 14);
+                        for (int ei = 0; ei < o.Slides + 1; ei++)
+                        {
+                            byte exp = (o.HasEdgeSounds && o.EdgeSounds != null) ? o.EdgeSounds[ei] : hsWfc;
+                            if (d.EdgeSoundsWfc![ei] != exp) throw new InvalidDataException($"EdgeSound mismatch {orig.BeatmapId}");
+                        }
+                    }
+                }
+                else if (d.EndTime != o.EndTime) throw new InvalidDataException($"Spinner mismatch {orig.BeatmapId}");
+            }
+        }
+        return maxErr;
     }
 
     public static DecodedBeatmap DecodeStdHeaderAndTiming(
@@ -1417,6 +1579,7 @@ public static class SoaV3Codec
         bool hasSl = (flags & 4) != 0;
         bool keepConverts = (flags & 8) != 0;
         snapD = SnapDChoices[(flags >> 4) & 7];
+        bool isRushCrafted = (flags & 128) != 0;
         int pos = 2;
         float hp = BinaryPrimitives.ReadSingleLittleEndian(hdr[pos..]); pos += 4;
         float cs = BinaryPrimitives.ReadSingleLittleEndian(hdr[pos..]); pos += 4;
@@ -1432,7 +1595,8 @@ public static class SoaV3Codec
 
         var bm = new DecodedBeatmap
         {
-            FormatVersion = ver, Mode = 0, KeepConverts = keepConverts, StackLeniency = stackLen,
+            FormatVersion = ver, Mode = 0, KeepConverts = keepConverts, IsRushCrafted = isRushCrafted,
+            StackLeniency = stackLen,
             DrainRate = hp, CircleSize = cs, OverallDifficulty = od, ApproachRate = ar,
             SliderMultiplier = sm, SliderTickRate = st,
         };

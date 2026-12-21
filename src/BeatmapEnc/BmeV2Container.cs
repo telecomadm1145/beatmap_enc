@@ -8,6 +8,12 @@ using ZstdSharp;
 
 namespace BeatmapEnc;
 
+public enum BmeLayout : byte
+{
+    PerMap = 0,
+    GroupPcol = 1,
+}
+
 public enum BmeBackend : byte
 {
     Zstd = 0,
@@ -47,7 +53,7 @@ public readonly record struct BmeV2ZipPackResult(
     Dictionary<string, int> RejectedReasons);
 
 /// <summary>
-/// BME3 SHA-256 indexed (also reads legacy MD5-indexed BME2) container for SOAv3:
+/// BME3 SHA-256 indexed container for SOAv3:
 /// - Supports Zstd or native .NET 10 Brotli-11 for non-CABAC columns
 /// - Stores corpus-trained CabacPrior (~10-15 KiB compressed) once in header
 /// - Stores std_cabac RAW (already Shannon-optimal range-coded bits):
@@ -58,9 +64,7 @@ public sealed class BmeV2Archive : IDisposable
 {
     private static readonly byte[] Magic = "BME3"u8.ToArray();
     private const int KeySize = SHA256.HashSizeInBytes;
-    public int KeyLength { get; }
-    public bool IsLegacy => KeyLength != KeySize;
-    public string Format => IsLegacy ? "BME2" : "BME3";
+    public string Format => "BME3";
     private const int HeaderSize = 40;
 
     private readonly byte[] _data;
@@ -92,11 +96,12 @@ public sealed class BmeV2Archive : IDisposable
         _data = File.ReadAllBytes(path);
         if (_data.Length < HeaderSize) throw new InvalidDataException("Truncated BME header.");
         ReadOnlySpan<byte> h = _data.AsSpan(0, HeaderSize);
-        KeyLength = h[..4].SequenceEqual(Magic) ? KeySize :
-            h[..4].SequenceEqual("BME2"u8) ? MD5.HashSizeInBytes :
-            throw new InvalidDataException("Expected BME3 or BME2.");
+        if (!h[..4].SequenceEqual(Magic))
+            throw new InvalidDataException("Expected BME3 archive.");
 
         Layout = (BmeLayout)h[4];
+        if (Layout is not (BmeLayout.PerMap or BmeLayout.GroupPcol))
+            throw new InvalidDataException($"Unsupported BME3 layout: {h[4]}.");
         byte flags = h[5];
         Snap1e4 = (flags & 1) != 0;
         bool hasPrior = (flags & 2) != 0;
@@ -116,9 +121,9 @@ public sealed class BmeV2Archive : IDisposable
 
         if (MapCount < 0 || AspireCount < 0 || GroupCount < 0 || GroupCount > MapCount ||
             priorLen < 0 || idxOff != HeaderSize + (long)priorLen ||
-            blkOff != idxOff + (long)MapCount * (KeyLength + 6) ||
+            blkOff != idxOff + (long)MapCount * (KeySize + 6) ||
             aspOff < blkOff + (Layout == BmeLayout.PerMap ? 0 : 4L * (GroupCount + 1L)) + 8 ||
-            _dataOff != aspOff + (long)AspireCount * (KeyLength + 12) || _dataOff > _data.Length)
+            _dataOff != aspOff + (long)AspireCount * (KeySize + 12) || _dataOff > _data.Length)
             throw new InvalidDataException("Invalid archive index boundaries.");
 
         if (Backend == BmeBackend.Zstd || AspireCount > 0)
@@ -138,16 +143,16 @@ public sealed class BmeV2Archive : IDisposable
             _prior = new CabacPrior();
         }
 
-        _keys = new byte[MapCount * KeyLength];
+        _keys = new byte[MapCount * KeySize];
         _locGid = new uint[MapCount];
         _locSlot = new ushort[MapCount];
         int p = idxOff;
         for (int i = 0; i < MapCount; i++)
         {
-            Buffer.BlockCopy(_data, p, _keys, i * KeyLength, KeyLength);
-            _locGid[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(p + KeyLength));
-            _locSlot[i] = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(p + KeyLength + 4));
-            p += KeyLength + 6;
+            Buffer.BlockCopy(_data, p, _keys, i * KeySize, KeySize);
+            _locGid[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(p + KeySize));
+            _locSlot[i] = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(p + KeySize + 4));
+            p += KeySize + 6;
         }
 
         int bp = blkOff;
@@ -177,32 +182,27 @@ public sealed class BmeV2Archive : IDisposable
             bp += 8;
         }
 
-        _aspKeys = new byte[AspireCount * KeyLength];
+        _aspKeys = new byte[AspireCount * KeySize];
         _aspOffs = new ulong[AspireCount];
         _aspLens = new uint[AspireCount];
         int ap = aspOff;
         for (int i = 0; i < AspireCount; i++)
         {
-            Buffer.BlockCopy(_data, ap, _aspKeys, i * KeyLength, KeyLength);
-            _aspOffs[i] = BinaryPrimitives.ReadUInt64LittleEndian(_data.AsSpan(ap + KeyLength));
-            _aspLens[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(ap + KeyLength + 8));
-            ap += KeyLength + 12;
+            Buffer.BlockCopy(_data, ap, _aspKeys, i * KeySize, KeySize);
+            _aspOffs[i] = BinaryPrimitives.ReadUInt64LittleEndian(_data.AsSpan(ap + KeySize));
+            _aspLens[i] = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(ap + KeySize + 8));
+            ap += KeySize + 12;
         }
     }
 
-    public byte[] GetIndexedKey(int i) => _keys.AsSpan(i * KeyLength, KeyLength).ToArray();
-    public ReadOnlySpan<byte> GetIndexedKeySpan(int i) => _keys.AsSpan(i * KeyLength, KeyLength);
+    public byte[] GetIndexedKey(int i) => _keys.AsSpan(i * KeySize, KeySize).ToArray();
+    public ReadOnlySpan<byte> GetIndexedKeySpan(int i) => _keys.AsSpan(i * KeySize, KeySize);
     public (uint Gid, ushort Slot) GetIndexedLoc(int i) => (_locGid[i], _locSlot[i]);
-    public byte[] GetAspireKey(int i) => _aspKeys.AsSpan(i * KeyLength, KeyLength).ToArray();
-    public ReadOnlySpan<byte> GetAspireKeySpan(int i) => _aspKeys.AsSpan(i * KeyLength, KeyLength);
+    public byte[] GetAspireKey(int i) => _aspKeys.AsSpan(i * KeySize, KeySize).ToArray();
+    public ReadOnlySpan<byte> GetAspireKeySpan(int i) => _aspKeys.AsSpan(i * KeySize, KeySize);
     public bool ContainsGameplay(ReadOnlySpan<byte> key) => FindKey(_keys, MapCount, key) >= 0;
     public bool ContainsAspire(ReadOnlySpan<byte> key) => FindKey(_aspKeys, AspireCount, key) >= 0;
     public bool Contains(ReadOnlySpan<byte> key) => ContainsGameplay(key) || ContainsAspire(key);
-    // These legacy accessors never return a SHA-256 key under an MD5 name.
-    public byte[] GetIndexedMd5(int i) => GetIndexedMd5Span(i).ToArray();
-    public ReadOnlySpan<byte> GetIndexedMd5Span(int i) => IsLegacy ? GetIndexedKeySpan(i) : throw new InvalidOperationException("Use GetIndexedKeySpan for BME3.");
-    public byte[] GetAspireMd5(int i) => GetAspireMd5Span(i).ToArray();
-    public ReadOnlySpan<byte> GetAspireMd5Span(int i) => IsLegacy ? GetAspireKeySpan(i) : throw new InvalidOperationException("Use GetAspireKeySpan for BME3.");
     public long FileBytes => _data.Length;
 
     public static byte[] CompressRawPayload(ReadOnlySpan<byte> raw, BmeBackend backend, int quality)
@@ -221,13 +221,13 @@ public sealed class BmeV2Archive : IDisposable
 
     private int FindKey(byte[] table, int count, ReadOnlySpan<byte> key)
     {
-        if (key.Length != KeyLength)
-            throw new ArgumentException($"{Format} expects a {KeyLength}-byte key.", nameof(key));
+        if (key.Length != KeySize)
+            throw new ArgumentException($"BME3 expects a {KeySize}-byte key.", nameof(key));
         int lo = 0, hi = count - 1;
         while (lo <= hi)
         {
             int mid = lo + ((hi - lo) >> 1);
-            int cmp = table.AsSpan(mid * KeyLength, KeyLength).SequenceCompareTo(key);
+            int cmp = table.AsSpan(mid * KeySize, KeySize).SequenceCompareTo(key);
             if (cmp == 0) return mid;
             if (cmp < 0) lo = mid + 1;
             else hi = mid - 1;
@@ -370,6 +370,7 @@ public sealed class BmeV2Archive : IDisposable
                     out int snapDK, out byte[] slLk, out byte[] slLf, out int[] spDurs);
                 st.DecodeMapFull(bmK, nObjK, segNK, reds, snapDK, slLk, slLf, spDurs, bmK.SliderMultiplier,
                     bmK.KeepConverts, setIds![k], ref dec, shareLruSameSet: true);
+                SoaV3Codec.ApplyNewCombo(bmK, colsK);
                 if (k == slot) target = bmK;
             }
             beatmap = target;
@@ -384,7 +385,7 @@ public sealed class BmeV2Archive : IDisposable
         int s = _dataOff + (int)_aspOffs[j];
         var sp = _data.AsSpan(s, (int)_aspLens[j]);
         rawOsu = Backend == BmeBackend.Brotli ? DecompressBrotli(sp) : _zdec!.Value!.Unwrap(sp).ToArray();
-        if (!IsLegacy) VerifyRawKey(key, rawOsu);
+        VerifyRawKey(key, rawOsu);
         return true;
     }
 

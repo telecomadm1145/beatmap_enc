@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-针对 osu! 谱面（`.osu`）的**玩法等价列式 + CABAC 几何压缩格式（SOAv3 / SOAv2）与 SHA-256 检索容器（BME3）**，以 **C# / .NET 10** 作为参考实现（唯一外部依赖：`ZstdSharp.Port`；`Brotli-11` 使用 .NET 10 原生 `System.IO.Compression.BrotliEncoder`）。
+针对 osu! 谱面（`.osu`）的**玩法等价列式 + CABAC 几何压缩格式（SOAv3）与 SHA-256 检索容器（BME3）**，以 **C# / .NET 10** 作为参考实现（唯一外部依赖：`ZstdSharp.Port`；`Brotli-11` 使用 .NET 10 原生 `System.IO.Compression.BrotliEncoder`）。
 
 - 丢弃非玩法内容（Storyboard、编辑器配置、配色、元数据、无操作绿线 TimingPoints、原生模式下冗余音效串）。
 - 拒绝 Aspire/异常谱面（也支持 `--aspire fallback` 回退存储原始 `.osu`）。
@@ -20,11 +20,9 @@
 
 ---
 
-## BME3 版本迁移
+## BME3 说明
 
-默认打包使用原始 .osu 字节的 SHA-256，包含 BOM、行尾和末尾换行。CLI 查找、删除需要 64 位十六进制字符串。玩法索引为每张 38 字节，原文回退索引为 44 字节，均比 BME2 增加 16 字节。下方早期基准沿用 BME2 或 BME1 数据。
-
-BmeV2Archive 仍可按旧 MD5 读取 BME2。新 BeatmapStore 只接受 BME3 分片、版本 2 的 manifest 和 BMW2 日志。请保留旧目录，用原始 ZIP 重新 pack、verify，再向全新目录执行 store init 和 store put。迁移时按业务记录恢复仍有效的版本与删除状态。结构化谱面只保留玩法数据，不能对 ToOsuText 的输出求哈希来补原始文件的 SHA-256。原文、业务版本与兼容 MD5 映射应另行保管。
+默认打包使用原始 `.osu` 字节的 SHA-256，包含 BOM、行尾和末尾换行。CLI 查找、删除需要 64 位十六进制字符串。旧版 `BME1` / `BME2` / `SOAv2` 已移除：`BmeV2Archive` 仅接受 `BME3`（`PerMap` / `GroupPcol`），`BeatmapStore` 仅接受 `BME3` 分片、版本 2 的 `manifest.json` 和 `BMW2` 日志。`SOAv3` 在 `hdr` flags bit 7 始终保留 Rush 的 `crafted` 标签（`IsRushCrafted`），在 `--keep-converts` 下通过独立 `nc` 列保留 mode 0/1/2 的 `NewCombo`。`gameplay-hash` 提供与容器/编码无关的规范化玩法 SHA-256（`GP1`）。下方早期基准沿用历史 `BME2` / `BME1` 数据。
 
 ## 快速上手（C# / .NET 10）
 
@@ -36,26 +34,25 @@ dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fi
 
 # 更高压缩率（grp=256, exact_f64 或 snap_1e4）
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_g256.bme \
-  --format v3 --layout group_pcol --backend brotli --quality 11 --group-size 256
+  --layout group_pcol --backend brotli --quality 11 --group-size 256
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_s4.bme \
-  --format v3 --layout group_pcol --backend brotli --quality 11 --group-size 256 --snap-1e4
+  --layout group_pcol --backend brotli --quality 11 --group-size 256 --snap-1e4
 
-# 兼容全跨模式转换（std → taiko / catch / mania），可选 Aspire 回退
+# 兼容全跨模式转换（std → taiko / catch / mania，含 NewCombo + crafted），可选 Aspire 回退
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_kc.bme \
-  --format v3 --layout group_pcol --backend brotli --quality 11 --group-size 64 --keep-converts --aspire fallback
+  --layout group_pcol --backend brotli --quality 11 --group-size 64 --keep-converts --aspire fallback
 
 # 单图独立低延迟（PerMap）或极速 Zstd 后端
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_pm.bme \
-  --format v3 --layout per_map --backend brotli --quality 11
+  --layout per_map --backend brotli --quality 11
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_z15.bme \
-  --format v3 --layout group_pcol --backend zstd --quality 15 --group-size 64
+  --layout group_pcol --backend zstd --quality 15 --group-size 64
 
-# 兼容旧版 SOAv2/BME1（若需 <30 µs 极限单图延迟）
-dotnet run --project src/BeatmapEnc.Cli -c Release -- pack path/to/server-074-fixed.zip out_v2.bme \
-  --format v2 --layout per_map
-
-# 全量校验 + 3,000 次随机索引查询压测（自动识别 BME1 / BME2 / BME3）
+# 全量校验 + 3,000 次随机索引查询压测（BME3）
 dotnet run --project src/BeatmapEnc.Cli -c Release -- verify out.bme --zip path/to/server-074-fixed.zip --queries 3000
+
+# 规范化玩法 SHA-256（GP1，忽略 BOM / 行尾 / 非玩法元数据）
+dotnet run --project src/BeatmapEnc.Cli -c Release -- gameplay-hash ranked.zip --compare server-074-fixed.zip
 
 # LSM 分层存储引擎（L1 只读 BME3 基础包 + L0 可写 CRC32 WAL + 合并）
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store init ./my_store --base ranked_202k.bme --backend zstd --quality 15
@@ -167,13 +164,12 @@ beatmap_enc/
 │   │   ├── OsuParser.cs           # .osu 解析、Aspire 过滤、keep_converts TP 裁剪、ToOsuText()
 │   │   ├── BitPrimitives.cs       # Span<byte> uvarint/svarint/zz1/zz2/bitpack/nibble/cf2
 │   │   ├── RangeCoder.cs          # 32-bit 二进制区间编码器与 PAQ 逻辑混合查找表
-│   │   ├── SoaV3Codec.cs          # SOAv3 四模式编解码（CABAC + D4-LZ77 + 滑条几何预测）
-│   │   ├── BmeV2Container.cs      # BME3/BME2 单文件容器、流式打包与无状态单图编解码
+│   │   ├── SoaV3Codec.cs          # SOAv3 四模式编解码（CABAC + D4-LZ77 + 滑条几何预测）与 Verify() 校验器
+│   │   ├── BmeV2Container.cs      # BME3 单文件容器、流式打包与无状态单图编解码
 │   │   ├── BeatmapStore.cs        # LSM 分层存储引擎（L0 CRC32 WAL + L1 BME3 分片 + 大小合并）
-│   │   ├── SoaV2Codec.cs          # SOAv2 历史兼容编解码与 Verify() 校验器
-│   │   └── BmeContainer.cs        # BME1 历史兼容容器
+│   │   └── GameplayHash.cs        # 规范化玩法 SHA-256（GP1，直读 .osu）
 │   └── BeatmapEnc.Cli/
-│       └── Program.cs             # pack / verify / store CLI（自动识别 BME1 / BME2 / BME3）
+│       └── Program.cs             # pack / verify / store / gameplay-hash CLI
 ├── docs/
 │   └── CONVERSION_DEPENDENCIES.md # Taiko / Catch / Mania 转换隐式依赖逐行源码分析
 ├── benchmarks/

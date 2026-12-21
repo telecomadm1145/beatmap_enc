@@ -37,7 +37,7 @@ A domain-specific **columnar + CABAC predictive beatmap codec (`SOAv3`)**, **SHA
 
 Because `EncodeSingleMap` uses the built-in 135k-Ranked prior (`0 B` prior header), most osu! beatmaps compress well below a single **Version 40 QR Code's `2,953 B` capacity** — allowing an **entire playable beatmap to be stored inside one offline QR code with no URL, no server, and no internet connection**.
 
-Both QR cards below use RFC 9285 Base45 in native QR Alphanumeric mode (`BME3:<BID>:<Base45>`) and pass full round-trip verification (**PNG → OpenCV QR scan → Base45 decode → `DecodeSingleMap` → `SoaV2Codec.Verify` = `0 px` error**):
+Both QR cards below use RFC 9285 Base45 in native QR Alphanumeric mode (`BME3:<BID>:<Base45>`) and pass full round-trip verification (**PNG → OpenCV QR scan → Base45 decode → `DecodeSingleMap` → `SoaV3Codec.Verify` = `0 px` error**):
 
 | Beatmap | Mode / Objects | Raw `.osu` | `gzip -9` | **SOAv3 Single-Map** | Ratio | QR Spec |
 |---|---|---:|---:|---:|---:|---|
@@ -55,11 +55,9 @@ Both QR cards below use RFC 9285 Base45 in native QR Alphanumeric mode (`BME3:<B
 
 ## Quick Start (.NET 10)
 
-## BME3 migration
+## BME3 notes
 
-The default packer indexes SHA-256 over the original .osu bytes including BOM and line endings. Pass 64 hex digits to store get/delete. The gameplay and raw fallback rows are 38 and 44 bytes respectively (+16 bytes each over BME2). The benchmark tables below describe earlier formats.
-
-BmeV2Archive reads old BME2 archives by MD5 and new BME3 archives by SHA-256. Check IsLegacy before selecting a key. BeatmapStore requires BME3 shards, manifest version 2 and a BMW2 WAL. Keep the old directory intact. Repack and verify the original ZIP, then initialise a fresh store and replay live additions and deletions from authoritative records. Structured maps preserve gameplay only. Re-serialising a decoded map cannot recover the original file digest. Keep originals, version IDs and any legacy MD5 aliases separately.
+The default packer indexes SHA-256 over the original `.osu` bytes including BOM and line endings. Pass 64 hex digits to `store get`/`delete`. `BmeV2Archive` accepts `BME3` only (`PerMap` / `GroupPcol`), and `BeatmapStore` requires `BME3` shards, manifest version 2, and a `BMW2` WAL. Legacy `BME1`/`BME2`/`SOAv2` formats have been removed; use `gameplay-hash` for a canonical codec-independent gameplay digest (`GP1`). In `--keep-converts` mode, `SOAv3` preserves `NewCombo` (`nc` column for modes 0/1/2), and `hdr` flag bit 7 always preserves Rush's `crafted` tag (`IsRushCrafted`). The benchmark tables below describe earlier historical runs.
 
 ### CLI Usage
 
@@ -78,9 +76,12 @@ dotnet run --project src/BeatmapEnc.Cli -c Release -- pack ranked.zip ranked_b11
 dotnet run --project src/BeatmapEnc.Cli -c Release -- pack ranked.zip ranked_converts.bme \
   --backend brotli --quality 11 --group-size 64 --keep-converts --aspire fallback
 
-# 2. Full round-trip verification + lookup benchmark (auto-detects BME1/BME2/BME3)
+# 2. Full round-trip verification + lookup benchmark (BME3)
 dotnet run --project src/BeatmapEnc.Cli -c Release -- verify ranked_z15.bme \
   --zip ranked.zip --queries 10000
+
+# 2b. Canonical gameplay SHA-256 (GP1, independent of BOM/EOL/metadata/codec)
+dotnet run --project src/BeatmapEnc.Cli -c Release -- gameplay-hash ranked.zip --compare server-074-fixed.zip
 
 # 3. LSM Tiered Storage Engine (L1 immutable BME3 shards + L0 writable CRC32 WAL)
 dotnet run --project src/BeatmapEnc.Cli -c Release -- store init ./my_store --base ranked_z15.bme --backend zstd --quality 15
@@ -192,13 +193,12 @@ beatmap_enc/
 │   │   ├── OsuParser.cs                 # .osu parser, Aspire detector, TP pruning, ToOsuText()
 │   │   ├── BitPrimitives.cs             # Span<byte> uvarint/svarint/zz1/zz2/bitpack/nibble/cf2
 │   │   ├── RangeCoder.cs                # 32-bit carry-propagating binary range coder & PAQ LUTs
-│   │   ├── SoaV3Codec.cs                # SOAv3 4-mode codec (CABAC + D4-LZ77 + slider geometry)
-│   │   ├── BmeV2Container.cs            # BME3/BME2 container, streaming packer, stateless single-map API
+│   │   ├── SoaV3Codec.cs                # SOAv3 4-mode codec (CABAC + D4-LZ77 + slider geometry) & Verify()
+│   │   ├── BmeV2Container.cs            # BME3 container, streaming packer, stateless single-map API
 │   │   ├── BeatmapStore.cs              # LSM tiered storage engine (L0 WAL + L1 BME3 + compaction)
-│   │   ├── SoaV2Codec.cs                # Legacy SOAv2 codec & Verify() round-trip validator
-│   │   └── BmeContainer.cs              # Legacy BME1 container
+│   │   └── GameplayHash.cs              # Canonical GP1 gameplay SHA-256 directly from .osu bytes
 │   └── BeatmapEnc.Cli/
-│       └── Program.cs                   # pack / verify / store CLI
+│       └── Program.cs                   # pack / verify / store / gameplay-hash CLI
 ├── assets/                              # Offline scannable QR beatmap demos
 ├── docs/
 │   └── CONVERSION_DEPENDENCIES.md       # Line-by-line osu.Game converter dependency audit
@@ -218,4 +218,3 @@ beatmap_enc/
 - **Maximum archive density**: `SOAv3 GroupPcol brotli-11 grp=256` (`276.9 MiB` for 202k Ranked, **`19.12×`**, `1,436 B/map`).
 - **Live read/write server cache**: `BeatmapStore` with a read-only 202k Ranked L1 shard + append-only L0 `delta.wal` (`1,337 maps/s` live ingest, `~424 µs` lookup, periodic background compaction).
 - **Stateless single-map / KV / QR / edge**: `BmeV2Archive.EncodeSingleMap` / `DecodeSingleMap` (`0 B` prior header via embedded Ranked prior).
-- **Sub-30 µs legacy ultra-low latency**: `SOAv2/BME1 PerMap z15+dict` (`p50 = 27.3 µs`).

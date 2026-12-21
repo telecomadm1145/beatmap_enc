@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace BeatmapEnc;
 
 /// <summary>
-/// Fast span-based binary primitives matching the SOAv2 wire format.
+/// Fast span-based binary primitives matching the SOAv3 wire format.
 /// </summary>
 public static class BitPrimitives
 {

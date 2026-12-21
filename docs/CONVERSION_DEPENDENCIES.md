@@ -19,10 +19,10 @@
 | `L` 滑条共线中间控制点 | 不影响 | **可能影响**（`SliderPath` 浮点累加顺序） | 理论上可能影响距离累加 | `keep_converts` 下跳过 `L` 共线点移除 |
 | 绿线 SV 钳位区间 | **必需** `[-10000, -10]` | `[-1000, -10]` | **必需** `[-10000, -10]` | 所有模式统一用 `[-10000, -10]` 去重，且保留原 `double` 位模式 |
 | `BeatmapVersion` (`<5`, `<8`) | **必需**（`<8` 转换逻辑不同） | **必需**（`<8` 影响 `TickDistanceMultiplier`） | **必需**（`<5` `+24ms` 偏移） | 默认已保留 1B `ver`（原始 `.osu` 时间戳） |
-| `NewCombo` / `ComboOffset` | 不需要 | 仅影响水果颜色 | 不需要 | 继续丢弃 |
+| `NewCombo` / `ComboOffset` | 不需要（自定义规则集 Sentakki / Rush 需要 `NewCombo`） | 仅影响水果颜色 | 不需要 | `--keep-converts` 下保存 1-bit `nc` 列（mode 0/1/2）；`ComboOffset` 仍丢弃 |
 | `hitSample` / `edgeSets` / `SampleSet` / `Volume` | 不需要 | 不需要 | 不需要 | 继续丢弃 |
 | `LegacyConvertedY`（圆圈 `y`） | 不需要 | 仅编辑器使用（`CatchSelectionHandler`） | `mode 0` 本身用到 `y` 计算距离 | `mode 0` 已保留精确 `(x, y)` |
-| `[Metadata]` / `[Editor]` / `[Colours]` / Storyboard | 不需要 | 不需要 | 不需要 | 继续丢弃 |
+| `[Metadata]`（除 `Tags` 中的 `crafted`） / `[Editor]` / `[Colours]` / Storyboard | Rush 需 `Tags` 含独立词 `crafted`（忽略大小写） | 同左 | 同左 | `hdr` flags bit 7 始终保留 `IsRushCrafted`（0 字节开销）；其余继续丢弃 |
 
 ---
 

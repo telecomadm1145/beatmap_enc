@@ -109,7 +109,7 @@ public sealed class BeatmapStore : IDisposable
     private static readonly byte[] WalMagic = "BMW2"u8.ToArray();
     private const int KeySize = SHA256.HashSizeInBytes;
     private const int WalRecordHeaderSize = KeySize + 3 + 3 * sizeof(int);
-    private const string RebuildMessage = "SHA-256 store requires BME3 / BMW2. Repack original .osu files into a new directory. Read legacy BME2 with BmeV2Archive.";
+    private const string RebuildMessage = "SHA-256 store requires BME3 / BMW2. Repack original .osu files into a new directory.";
 
     private const byte FlagAspireRaw = 1;
     private const byte FlagBrotli = 2;
@@ -138,11 +138,6 @@ public sealed class BeatmapStore : IDisposable
             FileName = fileName;
             FullPath = fullPath;
             Archive = new BmeV2Archive(fullPath);
-            if (Archive.IsLegacy)
-            {
-                Archive.Dispose();
-                throw new InvalidDataException(RebuildMessage);
-            }
         }
         public void Dispose() => Archive.Dispose();
     }
@@ -260,7 +255,6 @@ public sealed class BeatmapStore : IDisposable
         // Validate header before locking
         using (var probe = new BmeV2Archive(existingBmePath))
         {
-            if (probe.IsLegacy) throw new InvalidDataException(RebuildMessage);
             if (_options.KeepConverts && !probe.KeepConverts)
                 throw new InvalidOperationException("Cannot import non-keep_converts archive into a keep_converts store.");
         }
