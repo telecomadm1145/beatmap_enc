@@ -26,7 +26,7 @@ public enum BmePriorMode : byte
     Train = 1,
 }
 
-public readonly record struct BmeV2Stats(
+public readonly record struct BeatmapArchiveStats(
     string Path,
     BmeLayout Layout,
     BmeBackend Backend,
@@ -44,8 +44,8 @@ public readonly record struct BmeV2Stats(
     long PayloadBytes,
     long TotalBytes);
 
-public readonly record struct BmeV2ZipPackResult(
-    BmeV2Stats Stats,
+public readonly record struct BeatmapZipPackResult(
+    BeatmapArchiveStats Stats,
     long RawCleanBytes,
     long RawAspireBytes,
     double Pass1Seconds,
@@ -60,7 +60,7 @@ public readonly record struct BmeV2ZipPackResult(
 ///   - PerMapCabac (default): O(1) zero-decompression slice of just the requested map's CABAC stream
 ///   - GroupCabac (--group-cabac): shared adapting CABAC + same-BeatmapSetId D4-LRU across 64-map group
 /// </summary>
-public sealed class BmeV2Archive : IDisposable
+public sealed class BeatmapArchive : IDisposable
 {
     private static readonly byte[] Magic = "BME3"u8.ToArray();
     private const int KeySize = SHA256.HashSizeInBytes;
@@ -91,7 +91,7 @@ public sealed class BmeV2Archive : IDisposable
     public int GroupCount { get; }
     public int AspireCount { get; }
 
-    public BmeV2Archive(string path)
+    public BeatmapArchive(string path)
     {
         _data = File.ReadAllBytes(path);
         if (_data.Length < HeaderSize) throw new InvalidDataException("Truncated BME header.");
@@ -296,7 +296,7 @@ public sealed class BmeV2Archive : IDisposable
             var cols = UnpackSingleFrame(baseBuf);
             if (cabacLen > 0)
                 cols["std_cabac"] = frame.Slice(4 + compLen, cabacLen).ToArray();
-            beatmap = SoaV3Codec.Decode(cols, _prior);
+            beatmap = BeatmapCodec.Decode(cols, _prior);
             return true;
         }
 
@@ -337,7 +337,7 @@ public sealed class BmeV2Archive : IDisposable
                     }
                 }
             }
-            beatmap = SoaV3Codec.Decode(cols, _prior);
+            beatmap = BeatmapCodec.Decode(cols, _prior);
             return true;
         }
         else
@@ -353,7 +353,7 @@ public sealed class BmeV2Archive : IDisposable
                 else decompCols[ci] = DecompressFrame(f0 + 1 + ci);
             }
 
-            var st = new SoaV3Codec.StdCabacState(_prior);
+            var st = new BeatmapCodec.StdCabacState(_prior);
             var dec = new BinaryRangeDecoder(FrameSpan(cabacFrameIdx));
             DecodedBeatmap? target = null;
             for (int k = 0; k <= slot; k++)
@@ -366,11 +366,11 @@ public sealed class BmeV2Archive : IDisposable
                     int ln = lens[k];
                     if (ln > 0) colsK[name] = decompCols[ci].AsSpan(offs[k], ln).ToArray();
                 }
-                var bmK = SoaV3Codec.DecodeStdHeaderAndTiming(colsK, out int nObjK, out int[] segNK, out var reds,
+                var bmK = BeatmapCodec.DecodeStdHeaderAndTiming(colsK, out int nObjK, out int[] segNK, out var reds,
                     out int snapDK, out byte[] slLk, out byte[] slLf, out int[] spDurs);
                 st.DecodeMapFull(bmK, nObjK, segNK, reds, snapDK, slLk, slLf, spDurs, bmK.SliderMultiplier,
                     bmK.KeepConverts, setIds![k], ref dec, shareLruSameSet: true);
-                SoaV3Codec.ApplyNewCombo(bmK, colsK);
+                BeatmapCodec.ApplyNewCombo(bmK, colsK);
                 if (k == slot) target = bmK;
             }
             beatmap = target;
@@ -408,7 +408,7 @@ public sealed class BmeV2Archive : IDisposable
                 if (k < slot) off += v;
                 else if (k == slot) ln = v;
             }
-            meta.Add((SoaV3Codec.ColNames[ci], off, ln));
+            meta.Add((BeatmapCodec.ColNames[ci], off, ln));
         }
         return meta;
     }
@@ -433,7 +433,7 @@ public sealed class BmeV2Archive : IDisposable
                 lens[k] = v;
                 cur += v;
             }
-            list.Add((SoaV3Codec.ColNames[ci], offs, lens));
+            list.Add((BeatmapCodec.ColNames[ci], offs, lens));
         }
         return list;
     }
@@ -445,9 +445,9 @@ public sealed class BmeV2Archive : IDisposable
         var hdr = new List<byte>(64);
         hdr.AddRange(stackalloc byte[8]);
         var body = new List<byte>();
-        for (int i = 0; i < SoaV3Codec.ColNames.Length; i++)
+        for (int i = 0; i < BeatmapCodec.ColNames.Length; i++)
         {
-            string name = SoaV3Codec.ColNames[i];
+            string name = BeatmapCodec.ColNames[i];
             if (name == "std_cabac") continue;
             if (cols.TryGetValue(name, out var d) && d.Length > 0)
             {
@@ -475,7 +475,7 @@ public sealed class BmeV2Archive : IDisposable
             ulong lsb = bits & (~bits + 1);
             int ci = BitOperations.TrailingZeroCount(lsb);
             bits ^= lsb;
-            names.Add(SoaV3Codec.ColNames[ci]);
+            names.Add(BeatmapCodec.ColNames[ci]);
             lens.Add((int)BitPrimitives.ReadUvar(buf, ref pos));
         }
         var cols = new Dictionary<string, byte[]>(names.Count + 1);
@@ -521,13 +521,10 @@ public sealed class BmeV2Archive : IDisposable
         if (keepConverts && snap1e4)
             throw new ArgumentException("keepConverts requires exact_f64 (snap1e4 must be false).");
         var prior = CabacPrior.RankedPretrained;
-        var cols = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+        var cols = BeatmapCodec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
         if (prep.HasValue)
         {
-            var st = new SoaV3Codec.StdCabacState(prior);
-            var enc = new BinaryRangeEncoder(Math.Max(256, bm.HitObjects.Count * 3));
-            st.EncodeMap(prep.Value, enc, shareLruSameSet: false);
-            cols["std_cabac"] = enc.Finish();
+            cols["std_cabac"] = BeatmapCodec.StdCabacState.EncodeIndependent(prep.Value, prior);
         }
         byte[] baseRaw = PackSingleFrame(cols, out byte[]? cabac);
         byte[] baseComp;
@@ -568,7 +565,7 @@ public sealed class BmeV2Archive : IDisposable
         var cols = UnpackSingleFrame(baseBuf);
         if (cabacLen > 0)
             cols["std_cabac"] = blob.Slice(5 + compLen, cabacLen).ToArray();
-        return SoaV3Codec.Decode(cols, CabacPrior.RankedPretrained);
+        return BeatmapCodec.Decode(cols, CabacPrior.RankedPretrained);
     }
 
     // All writers share the same disk layout. Keys always refer to original .osu bytes.
@@ -615,7 +612,7 @@ public sealed class BmeV2Archive : IDisposable
     }
 
     /// <summary>Low-level BME3 writer. Supply the SHA-256 of each original file, before parsing.</summary>
-    public static BmeV2Stats Write(
+    public static BeatmapArchiveStats Write(
         string outPath,
         List<(byte[] Sha256, ParsedBeatmap Bm)> entries,
         BmeLayout layout = BmeLayout.GroupPcol,
@@ -651,12 +648,12 @@ public sealed class BmeV2Archive : IDisposable
 
         int nMaps = entries.Count;
         var colList = new Dictionary<string, byte[]>[nMaps];
-        var stdPreps = new SoaV3Codec.StdPrep?[nMaps];
+        var stdPreps = new BeatmapCodec.StdPrep?[nMaps];
 
         // Stage 1: Encode all non-CABAC columns in parallel
         Parallel.For(0, nMaps, i =>
         {
-            colList[i] = SoaV3Codec.EncodeBase(entries[i].Bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+            colList[i] = BeatmapCodec.EncodeBase(entries[i].Bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
             stdPreps[i] = prep;
         });
 
@@ -686,7 +683,7 @@ public sealed class BmeV2Archive : IDisposable
                 () => (Ones: new long[CabacPrior.NumContexts], Cnts: new long[CabacPrior.NumContexts]),
                 (k, _, local) =>
                 {
-                    var st = new SoaV3Codec.StdCabacState(neutral, local.Ones, local.Cnts);
+                    var st = new BeatmapCodec.StdCabacState(neutral, local.Ones, local.Cnts);
                     st.EncodeMap(stdPreps[sampleIdx[k]]!.Value, null, shareLruSameSet: false);
                     return local;
                 },
@@ -723,10 +720,7 @@ public sealed class BmeV2Archive : IDisposable
             {
                 int i = stdIndices[k];
                 var prep = stdPreps[i]!.Value;
-                var st = new SoaV3Codec.StdCabacState(prior);
-                var enc = new BinaryRangeEncoder(Math.Max(256, prep.Bm.HitObjects.Count * 3));
-                st.EncodeMap(prep, enc, shareLruSameSet: false);
-                colList[i]["std_cabac"] = enc.Finish();
+                colList[i]["std_cabac"] = BeatmapCodec.StdCabacState.EncodeIndependent(prep, prior);
             });
         }
 
@@ -799,7 +793,7 @@ public sealed class BmeV2Archive : IDisposable
                 {
                     var gm = groups[g];
                     if (entries[gm[0]].Bm.Mode != 0) return;
-                    var st = new SoaV3Codec.StdCabacState(prior);
+                    var st = new BeatmapCodec.StdCabacState(prior);
                     var enc = new BinaryRangeEncoder(gm.Count * 2048);
                     foreach (int mi in gm)
                         st.EncodeMap(stdPreps[mi]!.Value, enc, shareLruSameSet: true);
@@ -815,9 +809,9 @@ public sealed class BmeV2Archive : IDisposable
                 ulong present = 0;
                 foreach (int mi in gm)
                     foreach (string name in colList[mi].Keys)
-                        present |= 1UL << SoaV3Codec.ColIdx[name];
+                        present |= 1UL << BeatmapCodec.ColIdx[name];
                 if (useGrpCab)
-                    present |= 1UL << SoaV3Codec.ColIdx["std_cabac"];
+                    present |= 1UL << BeatmapCodec.ColIdx["std_cabac"];
 
                 var meta = new List<byte>(gm.Count * 16);
                 BitPrimitives.WriteUvar(meta, (uint)gm.Count);
@@ -837,7 +831,7 @@ public sealed class BmeV2Archive : IDisposable
                     ulong lsb = bits & (~bits + 1);
                     int ci = BitOperations.TrailingZeroCount(lsb);
                     bits ^= lsb;
-                    string name = SoaV3Codec.ColNames[ci];
+                    string name = BeatmapCodec.ColNames[ci];
                     if (useGrpCab && name == "std_cabac")
                     {
                         for (int k = 0; k < gm.Count; k++) BitPrimitives.WriteUvar(meta, 0);
@@ -948,7 +942,7 @@ public sealed class BmeV2Archive : IDisposable
         }
 
         long totalBytes = new FileInfo(outPath).Length;
-        return new BmeV2Stats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
+        return new BeatmapArchiveStats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
             nMaps, nGroups, aspList.Count, priorLen, idxBlob.Length, blkBlob.Length + aspBlob.Length, payloadBytes, totalBytes);
     }
 
@@ -967,7 +961,7 @@ public sealed class BmeV2Archive : IDisposable
     /// Low-memory two-pass streaming BME3 packer directly from a .zip of .osu files.
     /// Keeps peak RAM under ~300-500 MiB even for 200,000+ beatmaps (5+ GiB raw).
     /// </summary>
-    public static BmeV2ZipPackResult WriteFromZip(
+    public static BeatmapZipPackResult WriteFromZip(
         string inZip,
         string outPath,
         BmeLayout layout = BmeLayout.GroupPcol,
@@ -1046,10 +1040,10 @@ public sealed class BmeV2Archive : IDisposable
                             int sIdx = Interlocked.Increment(ref stdSeen) - 1;
                             if (trainPrior && (sIdx % priorStride) == 0)
                             {
-                                SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+                                BeatmapCodec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                                 if (prep.HasValue)
                                 {
-                                    var st = new SoaV3Codec.StdCabacState(neutral!, localOnes!, localCnts!);
+                                    var st = new BeatmapCodec.StdCabacState(neutral!, localOnes!, localCnts!);
                                     st.EncodeMap(prep.Value, null, shareLruSameSet: false);
                                     anyPrior = true;
                                 }
@@ -1205,13 +1199,10 @@ public sealed class BmeV2Archive : IDisposable
                             var stub = stubs[bStart + k];
                             var bm = ParseChecked(rawBatch[k], stub, keepConverts);
                             rawBatch[k] = [];
-                            var cols = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+                            var cols = BeatmapCodec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                             if (prep.HasValue)
                             {
-                                var st = new SoaV3Codec.StdCabacState(prior);
-                                var enc = new BinaryRangeEncoder(Math.Max(256, bm.HitObjects.Count * 3));
-                                st.EncodeMap(prep.Value, enc, shareLruSameSet: false);
-                                cols["std_cabac"] = enc.Finish();
+                                cols["std_cabac"] = BeatmapCodec.StdCabacState.EncodeIndependent(prep.Value, prior);
                             }
                             byte[] baseRaw = PackSingleFrame(cols, out byte[]? cabac);
                             byte[] baseComp = backend == BmeBackend.Brotli
@@ -1265,7 +1256,7 @@ public sealed class BmeV2Archive : IDisposable
                             var (gs, gc) = groups[gStart + bg];
                             int localBase = gs - mapStart;
                             var gCols = new Dictionary<string, byte[]>[gc];
-                            var gPreps = new SoaV3Codec.StdPrep?[gc];
+                            var gPreps = new BeatmapCodec.StdPrep?[gc];
                             int mode = stubs[gs].Mode;
                             bool useGrpCab = groupCabac && mode == 0;
 
@@ -1274,14 +1265,11 @@ public sealed class BmeV2Archive : IDisposable
                                 var stub = stubs[gs + m];
                                 var bm = ParseChecked(rawBatch[localBase + m], stub, keepConverts);
                                 rawBatch[localBase + m] = [];
-                                gCols[m] = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+                                gCols[m] = BeatmapCodec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                                 gPreps[m] = prep;
                                 if (!useGrpCab && prep.HasValue)
                                 {
-                                    var st = new SoaV3Codec.StdCabacState(prior);
-                                    var enc = new BinaryRangeEncoder(Math.Max(256, bm.HitObjects.Count * 3));
-                                    st.EncodeMap(prep.Value, enc, shareLruSameSet: false);
-                                    gCols[m]["std_cabac"] = enc.Finish();
+                                    gCols[m]["std_cabac"] = BeatmapCodec.StdCabacState.EncodeIndependent(prep.Value, prior);
                                     gPreps[m] = null;
                                 }
                             }
@@ -1289,7 +1277,7 @@ public sealed class BmeV2Archive : IDisposable
                             byte[]? grpCabac = null;
                             if (useGrpCab)
                             {
-                                var st = new SoaV3Codec.StdCabacState(prior);
+                                var st = new BeatmapCodec.StdCabacState(prior);
                                 var enc = new BinaryRangeEncoder(gc * 2048);
                                 for (int m = 0; m < gc; m++)
                                     st.EncodeMap(gPreps[m]!.Value, enc, shareLruSameSet: true);
@@ -1299,9 +1287,9 @@ public sealed class BmeV2Archive : IDisposable
                             ulong present = 0;
                             for (int m = 0; m < gc; m++)
                                 foreach (string name in gCols[m].Keys)
-                                    present |= 1UL << SoaV3Codec.ColIdx[name];
+                                    present |= 1UL << BeatmapCodec.ColIdx[name];
                             if (useGrpCab)
-                                present |= 1UL << SoaV3Codec.ColIdx["std_cabac"];
+                                present |= 1UL << BeatmapCodec.ColIdx["std_cabac"];
 
                             Span<byte> zero8 = stackalloc byte[8];
                             zero8.Clear();
@@ -1323,7 +1311,7 @@ public sealed class BmeV2Archive : IDisposable
                                 ulong lsb = bits & (~bits + 1);
                                 int ci = BitOperations.TrailingZeroCount(lsb);
                                 bits ^= lsb;
-                                string name = SoaV3Codec.ColNames[ci];
+                                string name = BeatmapCodec.ColNames[ci];
                                 if (useGrpCab && name == "std_cabac")
                                 {
                                     for (int m = 0; m < gc; m++) BitPrimitives.WriteUvar(meta, 0);
@@ -1447,9 +1435,9 @@ public sealed class BmeV2Archive : IDisposable
 
             double pass2Sec = sw2.Elapsed.TotalSeconds;
             long totalBytes = new FileInfo(outPath).Length;
-            var stats = new BmeV2Stats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
+            var stats = new BeatmapArchiveStats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
                 nMaps, nGroups, aspList.Count, priorLen, idxBlob.Length, blkBlob.Length + aspBlob.Length, payloadBytes, totalBytes);
-            return new BmeV2ZipPackResult(
+            return new BeatmapZipPackResult(
                 stats, rawClean, rawAspire, pass1Sec, pass2Sec,
                 reasons.OrderByDescending(kv => kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value));
         }
@@ -1473,7 +1461,7 @@ public sealed class BmeV2Archive : IDisposable
     /// Low-memory streaming BME3 writer from arbitrary map loaders (used by BeatmapStore compaction).
     /// Accepts original SHA-256 keys and uses the built-in Ranked pretrained prior.
     /// </summary>
-    public static BmeV2Stats WriteStreaming(
+    public static BeatmapArchiveStats WriteStreaming(
         string outPath,
         List<StreamEntry> entries,
         List<(byte[] Sha256, Func<byte[]> LoadRaw)>? aspireFallback = null,
@@ -1563,13 +1551,10 @@ public sealed class BmeV2Archive : IDisposable
                         Parallel.For(0, bLen, k =>
                         {
                             var bm = entries[bStart + k].LoadMap();
-                            var cols = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+                            var cols = BeatmapCodec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                             if (prep.HasValue)
                             {
-                                var st = new SoaV3Codec.StdCabacState(prior);
-                                var enc = new BinaryRangeEncoder(Math.Max(256, bm.HitObjects.Count * 3));
-                                st.EncodeMap(prep.Value, enc, shareLruSameSet: false);
-                                cols["std_cabac"] = enc.Finish();
+                                cols["std_cabac"] = BeatmapCodec.StdCabacState.EncodeIndependent(prep.Value, prior);
                             }
                             byte[] baseRaw = PackSingleFrame(cols, out byte[]? cabac);
                             byte[] baseComp = backend == BmeBackend.Brotli
@@ -1602,21 +1587,18 @@ public sealed class BmeV2Archive : IDisposable
                         {
                             var (gs, gc) = groups[gStart + bg];
                             var gCols = new Dictionary<string, byte[]>[gc];
-                            var gPreps = new SoaV3Codec.StdPrep?[gc];
+                            var gPreps = new BeatmapCodec.StdPrep?[gc];
                             int mode = entries[gs].Mode;
                             bool useGrpCab = groupCabac && mode == 0;
 
                             for (int m = 0; m < gc; m++)
                             {
                                 var bm = entries[gs + m].LoadMap();
-                                gCols[m] = SoaV3Codec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
+                                gCols[m] = BeatmapCodec.EncodeBase(bm, snap1e4, keepConverts, out var prep, perMapPrior: null);
                                 gPreps[m] = prep;
                                 if (!useGrpCab && prep.HasValue)
                                 {
-                                    var st = new SoaV3Codec.StdCabacState(prior);
-                                    var enc = new BinaryRangeEncoder(Math.Max(256, bm.HitObjects.Count * 3));
-                                    st.EncodeMap(prep.Value, enc, shareLruSameSet: false);
-                                    gCols[m]["std_cabac"] = enc.Finish();
+                                    gCols[m]["std_cabac"] = BeatmapCodec.StdCabacState.EncodeIndependent(prep.Value, prior);
                                     gPreps[m] = null;
                                 }
                             }
@@ -1624,7 +1606,7 @@ public sealed class BmeV2Archive : IDisposable
                             byte[]? grpCabac = null;
                             if (useGrpCab)
                             {
-                                var st = new SoaV3Codec.StdCabacState(prior);
+                                var st = new BeatmapCodec.StdCabacState(prior);
                                 var enc = new BinaryRangeEncoder(gc * 2048);
                                 for (int m = 0; m < gc; m++)
                                     st.EncodeMap(gPreps[m]!.Value, enc, shareLruSameSet: true);
@@ -1634,9 +1616,9 @@ public sealed class BmeV2Archive : IDisposable
                             ulong present = 0;
                             for (int m = 0; m < gc; m++)
                                 foreach (string name in gCols[m].Keys)
-                                    present |= 1UL << SoaV3Codec.ColIdx[name];
+                                    present |= 1UL << BeatmapCodec.ColIdx[name];
                             if (useGrpCab)
-                                present |= 1UL << SoaV3Codec.ColIdx["std_cabac"];
+                                present |= 1UL << BeatmapCodec.ColIdx["std_cabac"];
 
                             Span<byte> zero8 = stackalloc byte[8];
                             zero8.Clear();
@@ -1656,7 +1638,7 @@ public sealed class BmeV2Archive : IDisposable
                                 ulong lsb = bits & (~bits + 1);
                                 int ci = BitOperations.TrailingZeroCount(lsb);
                                 bits ^= lsb;
-                                string name = SoaV3Codec.ColNames[ci];
+                                string name = BeatmapCodec.ColNames[ci];
                                 if (useGrpCab && name == "std_cabac")
                                 {
                                     for (int m = 0; m < gc; m++) BitPrimitives.WriteUvar(meta, 0);
@@ -1789,7 +1771,7 @@ public sealed class BmeV2Archive : IDisposable
             }
 
             long totalBytes = new FileInfo(outPath).Length;
-            return new BmeV2Stats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
+            return new BeatmapArchiveStats(outPath, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac,
                 nMaps, nGroups, aspList.Count, 0, idxBlob.Length, blkBlob.Length + aspBlob.Length, payloadBytes, totalBytes);
         }
         finally

@@ -17,6 +17,7 @@ return args[0] switch
     "verify" => RunVerify(args[1..]),
     "store" => RunStore(args[1..]),
     "gameplay-hash" => RunGameplayHash(args[1..]),
+    "replay" => args is [_, "bench-bin", _, ..] ? ReplayBenchmark.Run(args[2..]) : PrintUsage(),
     _ => PrintUsage(),
 };
 
@@ -37,6 +38,7 @@ static int PrintUsage()
           BeatmapEnc.Cli store status <dir>
           BeatmapEnc.Cli store bench <dir> [--queries 5000] [--cache 0]
           BeatmapEnc.Cli gameplay-hash <file.osu|input.zip> [--compare <other.zip>]
+          BeatmapEnc.Cli replay bench-bin <dir> [--model <model.br>] [--iters 3] [--no-glf] [--dump-tags]
         """);
     return 1;
 }
@@ -104,7 +106,7 @@ static int RunPack(string[] argv)
     if (!qualitySet) quality = backend == BmeBackend.Brotli ? 11 : zstdLevel;
 
     const double MiB = 1024.0 * 1024.0;
-    var res = BmeV2Archive.WriteFromZip(
+    var res = BeatmapArchive.WriteFromZip(
         inZip, outBme, layout, backend, quality, groupSize, snap1e4, keepConverts, groupCabac, aspireFallback, priorMode);
     var stats = res.Stats;
     var report = new
@@ -159,7 +161,7 @@ static int RunVerify(string[] argv)
     }
 
     var sw = Stopwatch.StartNew();
-    using var arch = new BmeV2Archive(bmePath);
+    using var arch = new BeatmapArchive(bmePath);
     double openSec = sw.Elapsed.TotalSeconds;
     long fileSize = new FileInfo(bmePath).Length;
     Console.WriteLine(
@@ -195,7 +197,7 @@ static int RunVerify(string[] argv)
                     }
                     if (!arch.TryGetGameplay(key, out var dec) || dec == null)
                         throw new InvalidDataException($"Missing clean map bid={bid}");
-                    double err = SoaV3Codec.Verify(orig, dec, arch.Snap1e4, arch.KeepConverts);
+                    double err = BeatmapCodec.Verify(orig, dec, arch.Snap1e4, arch.KeepConverts);
                     if (err > localMax) localMax = err;
                     Interlocked.Increment(ref nClean);
                 }

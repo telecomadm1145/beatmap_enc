@@ -1,0 +1,22 @@
+Reference frames and seeds matched: 40
+.NET 10.0.12, SharpCompress 0.50.4.0
+Replays 40, frames 332143, original LZMA bytes 1603934
+pass codec bytes encode_ms decode_ms original_decode_ms
+0 osr 1603932 2161.607 190.444 186.115
+LZMA streams: 39/40 identical, 0 changed with same text, 1 dropped trailing comma
+0 beatmap_enc 511824 1025.150 481.138 -
+1 beatmap_enc 511824 1079.416 481.491 -
+1 osr 1603932 2189.344 176.675 186.169
+2 osr 1603932 2163.663 190.068 187.181
+2 beatmap_enc 511824 1047.352 486.150 -
+3 beatmap_enc 511824 1045.356 490.342 -
+3 osr 1603932 2175.816 179.247 188.709
+4 osr 1603932 2171.672 181.612 188.028
+4 beatmap_enc 511824 1023.432 480.211 -
+5 beatmap_enc 511824 995.011 454.548 -
+5 osr 1603932 2132.272 171.467 173.999
+osr encode: 2167.668 ms, 153226 frames/s
+osr decode: 180.430 ms, 1840846 frames/s
+original decode: 186.675 ms, 1779254 frames/s
+beatmap_enc encode: 1035.253 ms, 320833 frames/s
+beatmap_enc decode: 481.315 ms, 690075 frames/s

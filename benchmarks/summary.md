@@ -170,7 +170,7 @@ PyTorch CPU 单线程串行推理 1,000 物件耗时：`TinyMLP` `128.56 ms/map`
 
 ## 8. 24 年前 Ranked 全集（`ranked.zip`：202,153 张，5,295.52 MiB / 5.171 GiB raw，1,443.29 MiB ZIP）
 
-流式编码（`BmeV2Archive.WriteFromZip`）+ 正确性修复（默认保留 `Breaks`、Taiko 大连打鼓 `Finish=4`、`(int)` 截断、防呆回退、放宽合理 Ranked 边界）后的全量落盘实测。全部配置均使用 `--aspire fallback` 存储全部 **202,153 张**谱面（`202,072` 洁净 + 仅 `81` 张回退 = `0.040%`；`119,003,984` 个 HitObjects），含 `4.240 MiB` MD5 排序索引 + `~11 KiB` 静态先验表。
+流式编码（`BeatmapArchive.WriteFromZip`）+ 正确性修复（默认保留 `Breaks`、Taiko 大连打鼓 `Finish=4`、`(int)` 截断、防呆回退、放宽合理 Ranked 边界）后的全量落盘实测。全部配置均使用 `--aspire fallback` 存储全部 **202,153 张**谱面（`202,072` 洁净 + 仅 `81` 张回退 = `0.040%`；`119,003,984` 个 HitObjects），含 `4.240 MiB` MD5 排序索引 + `~11 KiB` 静态先验表。
 
 | 配置（`ranked.zip`, 全量 202,153 张） | 落盘体积 (MiB) | 压缩比 (vs 5.17 GiB raw) | 相对 ZIP | 平均 B/图 | Pass1 + Pass2 | 峰值内存 | `MD5 → full decode` (10k) `p50 / p95 / p99` | 全量校验 |
 |---|---:|---:|---:|---:|---:|---:|---|---|

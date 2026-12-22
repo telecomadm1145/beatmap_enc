@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace BeatmapEnc;
 
@@ -73,7 +74,7 @@ public sealed class CabacPrior
 ///   D4-256 canonical slider shape LRU, L(1) octant circle-shell, P(2) chord-octant + Paeth 3-shear arc sagitta,
 ///   B red-anchor velocity reset, and Markov kinds/hitSound/edgeSound coding.
 /// </summary>
-public static class SoaV3Codec
+public static class BeatmapCodec
 {
     public static readonly string[] ColNames =
     [
@@ -123,8 +124,8 @@ public static class SoaV3Codec
         {
             double t = 1e-6 + (Math.PI - 1e-4 - 1e-6) * i / (M - 1);
             th[i] = t;
-            rat[i] = Math.Sin(t) / t;
-            tanH[i] = Math.Tan(t * 0.5);
+            rat[i] = DetMath.Sin(t) / t;
+            tanH[i] = DetMath.Tan(t * 0.5);
         }
         double[] lut = new double[SagLutSize];
         for (int k = 0; k < SagLutSize; k++)
@@ -187,7 +188,7 @@ public static class SoaV3Codec
                 long k = (long)Math.Round((t - ro) * d / rb);
                 if (t != (int)(ro + k * rb / d)) nz++;
             }
-            double score = nz * 12.0 + Math.Log2(d) * times.Count * 0.25;
+            double score = nz * 12.0 + DetMath.Log2(d) * times.Count * 0.25;
             if (score < bestScore) { bestScore = score; bestIdx = di; }
         }
         return bestIdx;
@@ -807,14 +808,19 @@ public static class SoaV3Codec
             stdPrep = prep;
             if (perMapPrior != null)
             {
-                var st = new StdCabacState(perMapPrior);
-                var enc = new BinaryRangeEncoder(Math.Max(256, bm.HitObjects.Count * 3));
-                st.EncodeMap(prep, enc);
-                cols["std_cabac"] = enc.Finish();
+                cols["std_cabac"] = StdCabacState.EncodeIndependent(prep, perMapPrior);
             }
             if (keepConverts && EncodeNewCombo(bm.HitObjects) is { } nc0) cols["nc"] = nc0;
             return cols;
         }
+    }
+
+    private static void PromoteLength(List<long> lru, int rank, long bits)
+    {
+        if (rank == 0) return;
+        var values = CollectionsMarshal.AsSpan(lru);
+        values[..rank].CopyTo(values[1..]);
+        values[0] = bits;
     }
 
     private static double EncodeSliderLength(
@@ -826,8 +832,7 @@ public static class SoaV3Codec
         if (hit >= 0)
         {
             slLt.Add((byte)hit); // 0..31
-            lru.RemoveAt(hit);
-            lru.Insert(0, lb);
+            PromoteLength(lru, hit, lb);
             return BitConverter.Int64BitsToDouble(lb);
         }
 
@@ -908,8 +913,7 @@ public static class SoaV3Codec
         if (tag < 32)
         {
             long lb = lru[tag];
-            lru.RemoveAt(tag);
-            lru.Insert(0, lb);
+            PromoteLength(lru, tag, lb);
             return BitConverter.Int64BitsToDouble(lb);
         }
         double val;
@@ -1408,9 +1412,10 @@ public static class SoaV3Codec
             byte[] slLf = cols.GetValueOrDefault("sl_lf", []);
             int[] spDurs = cols.TryGetValue("sp", out var spBuf) ? DecodeSpDurs(spBuf) : [];
 
-            var cabState = new StdCabacState(prior ?? new CabacPrior());
+            var cabState = StdCabacState.RentIndependent(prior ?? new CabacPrior());
             var dec = new BinaryRangeDecoder(cols["std_cabac"]);
             cabState.DecodeMapFull(bm, nObj, segN, redList.ToArray(), snapD, slLk, slLf, spDurs, sm, keepConverts, -1, ref dec, false);
+            cabState.ReleaseIndependent();
             ApplyNewCombo(bm, cols);
             return bm;
         }
@@ -1781,6 +1786,35 @@ public static class SoaV3Codec
 
     public sealed class StdCabacState
     {
+        // Independent maps never share adaptive probabilities or LRU entries.
+        // Check the workspace out exclusively, including on nested calls.
+        [ThreadStatic]
+        private static StdCabacState? spare;
+
+        internal static StdCabacState RentIndependent(CabacPrior prior)
+        {
+            var state = spare;
+            if (state == null) return new StdCabacState(prior);
+            spare = null;
+            prior.Probs.CopyTo(state.GProbs, 0);
+            return state;
+        }
+
+        internal void ReleaseIndependent()
+        {
+            _slLru.Clear();
+            spare = this;
+        }
+
+        internal static byte[] EncodeIndependent(StdPrep prep, CabacPrior prior)
+        {
+            var state = RentIndependent(prior);
+            var enc = new BinaryRangeEncoder(Math.Max(256, prep.Bm.HitObjects.Count * 3));
+            state.EncodeMap(prep, enc, shareLruSameSet: false);
+            state.ReleaseIndependent();
+            return enc.Finish();
+        }
+
         public readonly ushort[] GProbs;
         public readonly ushort[] MProbs = new ushort[2048];
         public readonly byte[] MInit = new byte[2048];
@@ -1802,7 +1836,64 @@ public static class SoaV3Codec
         private readonly byte[] _hDelFFlags = new byte[HashSz];
 
         // D4-256 canonical slider shape LRU
-        private readonly List<SliderShapeKey> _slLru = new(256);
+        private readonly ShapeLru _slLru = new();
+
+        // Move only byte-sized slot indices and hashes. Keys own point arrays
+        // and stay in place until their slot is evicted.
+        private sealed class ShapeLru
+        {
+            private readonly SliderShapeKey[] keys = new SliderShapeKey[256];
+            private readonly byte[] slots = new byte[256];
+            private readonly int[] hashes = new int[256];
+            public int Count { get; private set; }
+
+            public void Clear()
+            {
+                Array.Clear(keys, 0, Count);
+                Count = 0;
+            }
+
+            public int IndexOf(SliderShapeKey key)
+            {
+                int start = 0;
+                while (start < Count)
+                {
+                    int offset = hashes.AsSpan(start, Count - start).IndexOf(key.GetHashCode());
+                    if (offset < 0) break;
+                    int rank = start + offset;
+                    if (keys[slots[rank]].Equals(key)) return rank;
+                    start = rank + 1;
+                }
+                return -1;
+            }
+
+            public void Add(SliderShapeKey key)
+            {
+                if (Count < slots.Length)
+                {
+                    slots[Count] = (byte)Count;
+                    Count++;
+                }
+                int rank = Count - 1;
+                keys[slots[rank]] = key;
+                hashes[rank] = key.GetHashCode();
+                Promote(rank);
+            }
+
+            public SliderShapeKey Promote(int rank)
+            {
+                if ((uint)rank >= Count) throw new InvalidDataException("Invalid slider shape rank.");
+                byte slot = slots[rank];
+                if (rank != 0)
+                {
+                    slots.AsSpan(0, rank).CopyTo(slots.AsSpan(1));
+                    hashes.AsSpan(0, rank).CopyTo(hashes.AsSpan(1));
+                    slots[0] = slot;
+                    hashes[0] = keys[slot].GetHashCode();
+                }
+                return keys[slot];
+            }
+        }
         private int _lastSetId = int.MinValue;
 
         public StdCabacState(CabacPrior prior, long[]? countOnes = null, long[]? countTotals = null)
@@ -1859,31 +1950,23 @@ public static class SoaV3Codec
             int n = pts.Length;
             var rel = new PointI[n];
             for (int i = 0; i < n; i++) rel[i] = new PointI(pts[i].X - x0, pts[i].Y - y0);
-            var best = rel;
+            // Compare lazily: most transforms differ at the first control point.
+            // Strict comparison preserves the first transform on symmetric shapes.
             int bestTf = 0;
-            var cand = new PointI[n];
             for (int tf = 1; tf < 8; tf++)
             {
-                for (int i = 0; i < n; i++) cand[i] = ApplyD4(rel[i], tf);
-                if (ComparePts(cand, best) < 0)
+                foreach (var point in rel)
                 {
-                    best = (PointI[])cand.Clone();
-                    bestTf = tf;
+                    var a = ApplyD4(point, tf);
+                    var b = ApplyD4(point, bestTf);
+                    if (a == b) continue;
+                    if (a.X < b.X || (a.X == b.X && a.Y < b.Y)) bestTf = tf;
+                    break;
                 }
             }
-            return (new SliderShapeKey(ct, best), InvD4[bestTf]);
-        }
-
-        private static int ComparePts(PointI[] a, PointI[] b)
-        {
-            for (int i = 0; i < a.Length; i++)
-            {
-                int c = a[i].X.CompareTo(b[i].X);
-                if (c != 0) return c;
-                c = a[i].Y.CompareTo(b[i].Y);
-                if (c != 0) return c;
-            }
-            return 0;
+            if (bestTf != 0)
+                for (int i = 0; i < n; i++) rel[i] = ApplyD4(rel[i], bestTf);
+            return (new SliderShapeKey(ct, rel), InvD4[bestTf]);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1893,8 +1976,8 @@ public static class SoaV3Codec
             if (ang > Math.PI * 0.5) { ang -= Math.PI; s = -1; }
             else if (ang < -Math.PI * 0.5) { ang += Math.PI; s = -1; }
             x *= s; y *= s;
-            double th = Math.Tan(ang * 0.5);
-            double sn = Math.Sin(ang);
+            double th = DetMath.Tan(ang * 0.5);
+            double sn = DetMath.Sin(ang);
             int x1 = x - (int)Math.Floor(th * y + 0.5);
             int y1 = y + (int)Math.Floor(sn * x1 + 0.5);
             int x2 = x1 - (int)Math.Floor(th * y1 + 0.5);
@@ -1907,8 +1990,8 @@ public static class SoaV3Codec
             int s = 1;
             if (ang > Math.PI * 0.5) { ang -= Math.PI; s = -1; }
             else if (ang < -Math.PI * 0.5) { ang += Math.PI; s = -1; }
-            double th = Math.Tan(ang * 0.5);
-            double sn = Math.Sin(ang);
+            double th = DetMath.Tan(ang * 0.5);
+            double sn = DetMath.Sin(ang);
             int x1 = x2 + (int)Math.Floor(th * y1 + 0.5);
             int y0 = y1 - (int)Math.Floor(sn * x1 + 0.5);
             int x0 = x1 + (int)Math.Floor(th * y0 + 0.5);
@@ -1962,14 +2045,15 @@ public static class SoaV3Codec
                     double r = Math.Sqrt((ax - ux) * (ax - ux) + (ay - uy) * (ay - uy));
                     if (r >= 1e-3 && r <= 1e5)
                     {
-                        double a0 = Math.Atan2(ay - uy, ax - ux);
+                        double a0 = DetMath.Atan2(ay - uy, ax - ux);
                         double cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
                         double sgn = cross > 0 ? 1.0 : -1.0;
                         double aEnd = a0 + sgn * (L / r);
-                        tailX = (int)Math.Round(ux + r * Math.Cos(aEnd));
-                        tailY = (int)Math.Round(uy + r * Math.Sin(aEnd));
-                        tanX = (int)Math.Round(-sgn * Math.Sin(aEnd) * 32.0);
-                        tanY = (int)Math.Round(sgn * Math.Cos(aEnd) * 32.0);
+                        var (sinEnd, cosEnd) = DetMath.SinCos(aEnd);
+                        tailX = (int)Math.Round(ux + r * cosEnd);
+                        tailY = (int)Math.Round(uy + r * sinEnd);
+                        tanX = (int)Math.Round(-sgn * sinEnd * 32.0);
+                        tanY = (int)Math.Round(sgn * cosEnd * 32.0);
                         return;
                     }
                 }
@@ -2147,7 +2231,9 @@ public static class SoaV3Codec
 
         private void EncUvarSmall(BinaryRangeEncoder? enc, int val, int cBase)
         {
-            // val >= 0 (slider npts <= 2000 or LRU rank 0..255)
+            // Eleven prefix bits can describe at most eleven payload bits.
+            if ((uint)val > 4095)
+                throw new InvalidDataException($"SOAv3 small integer out of range: {val}.");
             int isZ = val == 0 ? 1 : 0;
             EncG(enc, cBase, isZ, 5);
             if (isZ != 0) return;
@@ -3318,8 +3404,7 @@ public static class SoaV3Codec
             {
                 EncUvarSmall(enc, lruHit, 14010);
                 Enc3Bit(enc, decTf, 14200);
-                _slLru.RemoveAt(lruHit);
-                _slLru.Insert(0, canon);
+                _slLru.Promote(lruHit);
                 return;
             }
 
@@ -3445,8 +3530,7 @@ public static class SoaV3Codec
                 }
             }
 
-            _slLru.Insert(0, canon);
-            if (_slLru.Count > 256) _slLru.RemoveAt(256);
+            _slLru.Add(canon);
         }
 
         private void DecodeSliderGeo(ref BinaryRangeDecoder dec, int x0, int y0, double L, int incDx, int incDy,
@@ -3456,9 +3540,7 @@ public static class SoaV3Codec
             {
                 int rank = DecUvarSmall(ref dec, 14010);
                 int tf = Dec3Bit(ref dec, 14200);
-                var key = _slLru[rank];
-                _slLru.RemoveAt(rank);
-                _slLru.Insert(0, key);
+                var key = _slLru.Promote(rank);
                 ct = key.CurveType;
                 pts = new PointI[key.RelPts.Length];
                 for (int i = 0; i < pts.Length; i++)
@@ -3579,8 +3661,7 @@ public static class SoaV3Codec
             }
 
             var (canon, _) = Canonicalize(ct, pts, x0, y0);
-            _slLru.Insert(0, canon);
-            if (_slLru.Count > 256) _slLru.RemoveAt(256);
+            _slLru.Add(canon);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3598,7 +3679,7 @@ public static class SoaV3Codec
                 double nx = sgn * (-ey / c), ny = sgn * (ex / c);
                 hx = (int)Math.Round(mx + h * nx);
                 hy = (int)Math.Round(my + h * ny);
-                ang = -Math.Atan2(ey, ex);
+                ang = -DetMath.Atan2(ey, ex);
             }
             else
             {

@@ -51,7 +51,8 @@ public sealed class ParsedBeatmap
     public double SliderTickRate = 1.0;
     public int KeyCount = 4;
     public bool HasFracTime;
-    public bool HasV128FracCoord;
+    /// <summary>Fractional coordinates in .osu format 128 or later require fallback.</summary>
+    public bool HasUnsupportedFractionalCoordinates;
     public bool IsRushCrafted;
     public List<BreakPeriod> Breaks = new();
     public List<TimingPoint> TimingPoints = new();

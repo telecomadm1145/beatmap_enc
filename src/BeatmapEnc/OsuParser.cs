@@ -13,57 +13,50 @@ public static class OsuParser
             rawBytes = rawBytes[3..];
 
         string text = Encoding.UTF8.GetString(rawBytes);
-        if (text.IndexOf('\r') >= 0)
-            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         var bm = new ParsedBeatmap { BeatmapId = beatmapId };
-
-        string[] lines = text.Split('\n');
-        int startLine = 0;
-        while (startLine < lines.Length && lines[startLine].Trim().Length == 0)
-            startLine++;
-        if (startLine < lines.Length)
-        {
-            string first = lines[startLine].Trim();
-            if (first.StartsWith("osu file format v", StringComparison.Ordinal))
-            {
-                int vi = first.LastIndexOf('v');
-                if (vi >= 0 && int.TryParse(first[(vi + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ver))
-                    bm.FormatVersion = ver;
-                startLine++;
-            }
-        }
-
         string section = "";
+        bool firstLine = true;
         bool hasAr = false;
         var rawTps = new List<TimingPoint>();
 
-        for (int li = startLine; li < lines.Length; li++)
+        // CRLF yields an empty segment, which is skipped along with blank lines.
+        var source = text.AsSpan();
+        foreach (var range in source.SplitAny("\r\n"))
         {
-            string line = lines[li];
-            string trimmed = line.Trim();
-            if (trimmed.Length == 0)
-                continue;
+            var trimmed = source[range].Trim();
+            if (trimmed.IsEmpty) continue;
+            if (firstLine)
+            {
+                firstLine = false;
+                if (trimmed.StartsWith("osu file format v", StringComparison.Ordinal))
+                {
+                    int vi = trimmed.LastIndexOf('v');
+                    if (int.TryParse(trimmed[(vi + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ver))
+                        bm.FormatVersion = ver;
+                    continue;
+                }
+            }
             if (trimmed.StartsWith("//", StringComparison.Ordinal) && section != "Metadata")
                 continue;
             if (trimmed[0] == '[' && trimmed[^1] == ']')
             {
-                section = trimmed[1..^1];
+                section = trimmed[1..^1].ToString();
                 continue;
             }
 
             switch (section)
             {
                 case "General":
-                    ParseGeneral(trimmed, bm);
+                    ParseGeneral(trimmed.ToString(), bm);
                     break;
                 case "Metadata":
-                    ParseMetadata(trimmed, bm);
+                    ParseMetadata(trimmed.ToString(), bm);
                     break;
                 case "Difficulty":
-                    ParseDifficulty(trimmed, bm, ref hasAr);
+                    ParseDifficulty(trimmed.ToString(), bm, ref hasAr);
                     break;
                 case "Events":
-                    ParseEvent(trimmed, bm);
+                    ParseEvent(trimmed.ToString(), bm);
                     break;
                 case "TimingPoints":
                     ParseTimingPoint(trimmed, rawTps);
@@ -240,35 +233,38 @@ public static class OsuParser
         }
     }
 
-    private static void ParseTimingPoint(string line, List<TimingPoint> list)
+    private static void ParseTimingPoint(ReadOnlySpan<char> row, List<TimingPoint> list)
     {
-        string[] p = line.Split(',');
-        if (p.Length < 2) return;
-        if (!double.TryParse(p[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double off) || !double.IsFinite(off))
+        Span<Range> fields = stackalloc Range[9];
+        int count = row.Split(fields, ',');
+        if (count < 2) return;
+        if (!double.TryParse(row[fields[0]].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double off) || !double.IsFinite(off))
             return;
-        if (!double.TryParse(p[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bl))
+        if (!double.TryParse(row[fields[1]].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bl))
             return;
         int meter = 4;
-        if (p.Length >= 3 && int.TryParse(p[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m))
+        if (count >= 3 && int.TryParse(row[fields[2]].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m))
             meter = m == 0 ? 4 : m;
-        bool uninh = (p.Length >= 7 && p[6].Trim().Length > 0)
-            ? p[6].Trim()[0] == '1'
+        bool uninh = (count >= 7 && row[fields[6]].Trim().Length > 0)
+            ? row[fields[6]].Trim()[0] == '1'
             : true;
         bool kiai = false;
-        if (p.Length >= 8 && int.TryParse(p[7].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int eff))
+        if (count >= 8 && int.TryParse(row[fields[7]].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int eff))
             kiai = (eff & 1) != 0;
         list.Add(new TimingPoint(off, bl, meter, uninh, kiai));
     }
 
-    private static void ParseHitObject(string line, ParsedBeatmap bm, bool keepConverts)
+    private static void ParseHitObject(ReadOnlySpan<char> row, ParsedBeatmap bm, bool keepConverts)
     {
-        string[] p = line.Split(',');
-        if (p.Length < 5) return;
-        int x = ParseCoordTrunc(p[0], bm);
-        int y = ParseCoordTrunc(p[1], bm);
-        int t = ParseTimeChecked(p[2], bm);
-        if (!int.TryParse(p[3].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ty)) return;
-        if (!int.TryParse(p[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int hs)) return;
+        // Only the first nine fields are consumed. Reserve one for the unsplit suffix.
+        Span<Range> fields = stackalloc Range[10];
+        int count = row.Split(fields, ',');
+        if (count < 5) return;
+        int x = ParseCoordTrunc(row[fields[0]], bm);
+        int y = ParseCoordTrunc(row[fields[1]], bm);
+        int t = ParseTimeChecked(row[fields[2]], bm);
+        if (!int.TryParse(row[fields[3]].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ty)) return;
+        if (!int.TryParse(row[fields[4]].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int hs)) return;
 
         int kindBits = ty & (1 | 2 | 8 | 128);
         if (kindBits == 1)
@@ -288,16 +284,22 @@ public static class OsuParser
                 bm.HitObjects.Add(new ParsedHitObject { Kind = ObjectKind.Circle, Time = t, X = x, Y = y, TypeFlags = ty, HitSound = hs });
             }
         }
-        else if (kindBits == 2 && p.Length >= 6)
+        else if (kindBits == 2 && count >= 6)
         {
-            string[] cp = p[5].Split('|');
-            byte ct = cp[0].Length > 0 ? (byte)cp[0][0] : (byte)'L';
-            var pts = new List<PointI>(Math.Max(0, cp.Length - 1));
-            for (int i = 1; i < cp.Length; i++)
+            var curve = row[fields[5]];
+            int first = curve.IndexOf('|');
+            byte ct = !curve.IsEmpty && first != 0 ? (byte)curve[0] : (byte)'L';
+            var pts = new List<PointI>(curve.Count('|'));
+            if (first >= 0)
             {
-                string[] ab = cp[i].Split(':');
-                if (ab.Length == 2)
-                    pts.Add(new PointI(ParseCoordTrunc(ab[0], bm), ParseCoordTrunc(ab[1], bm)));
+                var controls = curve[(first + 1)..];
+                foreach (var range in controls.Split('|'))
+                {
+                    var pair = controls[range];
+                    int sep = pair.IndexOf(':');
+                    if (sep >= 0 && !pair[(sep + 1)..].Contains(':'))
+                        pts.Add(new PointI(ParseCoordTrunc(pair[..sep], bm), ParseCoordTrunc(pair[(sep + 1)..], bm)));
+                }
             }
             // Exact collinear interior removal for L sliders in core mode only.
             // In keepConverts mode we keep all control points untouched to guarantee identical SliderPath floats.
@@ -318,18 +320,19 @@ public static class OsuParser
                 keep.RemoveAt(0);
                 pts = keep;
             }
-            int slides = (p.Length >= 7 && int.TryParse(p[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sl)) ? sl : 1;
-            double len = (p.Length >= 8 && double.TryParse(p[7].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double lv)) ? lv : 100.0;
+            int slides = (count >= 7 && int.TryParse(row[fields[6]].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sl)) ? sl : 1;
+            double len = (count >= 8 && double.TryParse(row[fields[7]].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double lv)) ? lv : 100.0;
             bool hasEs = false;
             byte[]? edgeSounds = null;
-            if (p.Length >= 9 && p[8].Trim().Length > 0)
+            if (count >= 9 && row[fields[8]].Trim().Length > 0)
             {
-                string[] esParts = p[8].Split('|');
-                edgeSounds = new byte[esParts.Length];
-                for (int i = 0; i < esParts.Length; i++)
+                var sounds = row[fields[8]];
+                edgeSounds = new byte[sounds.Count('|') + 1];
+                int i = 0;
+                foreach (var range in sounds.Split('|'))
                 {
-                    int ev = int.TryParse(esParts[i].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int tmp) ? tmp : 0;
-                    edgeSounds[i] = (byte)(ev & 14);
+                    int ev = int.TryParse(sounds[range].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int tmp) ? tmp : 0;
+                    edgeSounds[i++] = (byte)(ev & 14);
                 }
                 hasEs = true;
             }
@@ -351,7 +354,7 @@ public static class OsuParser
         }
         else if (kindBits == 8)
         {
-            int endT = (p.Length >= 6 && int.TryParse(p[5].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int et)) ? et : t;
+            int endT = (count >= 6 && int.TryParse(row[fields[5]].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int et)) ? et : t;
             bm.HitObjects.Add(new ParsedHitObject { Kind = ObjectKind.Spinner, Time = t, X = x, Y = y, TypeFlags = ty, HitSound = hs, EndTime = endT });
         }
         else if (kindBits == 128)
@@ -359,10 +362,10 @@ public static class OsuParser
             int k = Math.Max(1, (int)Math.Round(bm.CircleSize));
             int col = Math.Clamp((x * k) / 512, 0, k - 1);
             int endT = t;
-            if (p.Length >= 6)
+            if (count >= 6)
             {
-                int ci = p[5].IndexOf(':');
-                string endS = (ci >= 0 ? p[5][..ci] : p[5]).Trim();
+                int ci = row[fields[5]].IndexOf(':');
+                var endS = (ci >= 0 ? row[fields[5]][..ci] : row[fields[5]]).Trim();
                 if (int.TryParse(endS, NumberStyles.Integer, CultureInfo.InvariantCulture, out int et))
                     endT = et;
             }
@@ -370,20 +373,20 @@ public static class OsuParser
         }
     }
 
-    private static int ParseCoordTrunc(string s, ParsedBeatmap bm)
+    private static int ParseCoordTrunc(ReadOnlySpan<char> s, ParsedBeatmap bm)
     {
-        string t = s.Trim();
+        var t = s.Trim();
         if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out int iv))
             return iv;
         double d = double.Parse(t, NumberStyles.Float, CultureInfo.InvariantCulture);
         if (bm.FormatVersion >= 128 && d != Math.Truncate(d))
-            bm.HasV128FracCoord = true;
+            bm.HasUnsupportedFractionalCoordinates = true;
         return (int)d;
     }
 
-    private static int ParseTimeChecked(string s, ParsedBeatmap bm)
+    private static int ParseTimeChecked(ReadOnlySpan<char> s, ParsedBeatmap bm)
     {
-        string t = s.Trim();
+        var t = s.Trim();
         if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out int iv))
             return iv;
         double d = double.Parse(t, NumberStyles.Float, CultureInfo.InvariantCulture);
@@ -395,7 +398,7 @@ public static class OsuParser
     public static string? AspireReason(ParsedBeatmap bm)
     {
         if (bm.HasFracTime) return "ho_frac_time";
-        if (bm.HasV128FracCoord) return "v128_frac_xy";
+        if (bm.HasUnsupportedFractionalCoordinates) return "v128_frac_xy";
         foreach (var tp in bm.TimingPoints)
         {
             if (!double.IsFinite(tp.Offset) || !double.IsFinite(tp.BeatLength)) return "tp_nonfinite";

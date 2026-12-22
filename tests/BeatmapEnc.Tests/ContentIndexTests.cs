@@ -36,6 +36,51 @@ public sealed class ContentIndexTests
         {x},192,{time},1,0,0:0:0:0:
         """);
 
+    [Test]
+    public void ArcPredictionMatchesReference()
+    {
+        string input = Encoding.UTF8.GetString(Map(100)) +
+            "\n100,192,1500,2,0,P|150:90|310:120,1,256.25" +
+            "\n310,120,2500,2,0,P|180:256|90:120,2,375" +
+            "\n300,200,4500,2,0,P|300:100|300:50,1,150" +
+            "\n200,100,5500,1,0";
+        var map = OsuParser.Parse(Encoding.UTF8.GetBytes(input), 42, keepConverts: true);
+        byte[] blob = BeatmapArchive.EncodeSingleMap(map, keepConverts: true);
+        BeatmapCodec.Verify(map, BeatmapArchive.DecodeSingleMap(blob), keepConverts: true);
+        Assert.That(Convert.ToHexString(SHA256.HashData(blob)),
+            Is.EqualTo("975C9E3F212F781D22F7FCD08C269C62EFE3EA039A2D24869CAE4592F9E7A36A"));
+    }
+
+    [Test]
+    public void IndependentCabacMapsResetAcrossPriorsAndEvictions()
+    {
+        var input = new StringBuilder(Encoding.UTF8.GetString(Map(100)));
+        for (int i = 0; i < 600; i++)
+        {
+            int end = 110 + ((i / 300 == 0 ? i : 599 - i) % 300);
+            input.Append($"\r100,192,{1500 + 500 * i},2,0,L|{end}:192,1,{end - 100},2|4,0:0|0:0,0:0:0:0:");
+        }
+        var map = OsuParser.Parse(Encoding.UTF8.GetBytes(input.ToString()), 42, keepConverts: true);
+        Assert.That(map.HitObjects.Count, Is.EqualTo(601));
+        Assert.That(map.HitObjects[1].EdgeSounds, Is.EqualTo(new byte[] { 2, 4 }));
+        byte[] first = BeatmapArchive.EncodeSingleMap(map, keepConverts: true);
+        var neutral = new CabacPrior();
+        var cols = BeatmapCodec.EncodeBase(map, false, true, out _, neutral);
+        BeatmapCodec.Verify(map, BeatmapCodec.Decode(cols, neutral), keepConverts: true);
+        BeatmapCodec.Verify(map, BeatmapArchive.DecodeSingleMap(first), keepConverts: true);
+        Assert.That(BeatmapArchive.EncodeSingleMap(map, keepConverts: true), Is.EqualTo(first));
+    }
+
+    [Test]
+    public void UnrepresentablePointCountFailsBeforeProducingAnInvalidStream()
+    {
+        string input = Encoding.UTF8.GetString(Map(100)) + "\n100,192,1500,2,0,B" +
+            string.Concat(Enumerable.Repeat("|110:192", 4096)) + ",1,100";
+        var map = OsuParser.Parse(Encoding.UTF8.GetBytes(input), 42, keepConverts: true);
+        Assert.That(OsuParser.AspireReason(map), Is.EqualTo("sl_bomb_pts"));
+        Assert.Throws<InvalidDataException>(() => BeatmapArchive.EncodeSingleMap(map, keepConverts: true));
+    }
+
     private static void AssertNote(BeatmapStore store, byte[] key, int x)
     {
         Assert.That(store.TryGetGameplay(key, out var result), Is.True);
@@ -97,7 +142,7 @@ public sealed class ContentIndexTests
         b[^1] = 1;
         Assert.That(Sha256Key.FromSpan(a), Is.Not.EqualTo(Sha256Key.FromSpan(b)));
         Assert.That(Sha256Key.FromHex(Convert.ToHexString(b)).ToBytes(), Is.EqualTo(b));
-        BmeV2Archive.Write(Bundle, [(b, OsuParser.Parse(Map(200))), (a, OsuParser.Parse(Map(100)))]);
+        BeatmapArchive.Write(Bundle, [(b, OsuParser.Parse(Map(200))), (a, OsuParser.Parse(Map(100)))]);
         using (var store = BeatmapStore.OpenOrCreate(StoreDir, new() { HotCacheCapacity = 2 }))
         {
             store.ImportBaseShard(Bundle);
@@ -127,9 +172,9 @@ public sealed class ContentIndexTests
                 stream.Write(bytes);
             }
         }
-        var stats = BmeV2Archive.WriteFromZip(zip, Bundle, layout, backend, aspireFallback: true).Stats;
+        var stats = BeatmapArchive.WriteFromZip(zip, Bundle, layout, backend, aspireFallback: true).Stats;
         Assert.That(stats.GameplayIndexBytes, Is.EqualTo(2 * 38));
-        using var archive = new BmeV2Archive(Bundle);
+        using var archive = new BeatmapArchive(Bundle);
         Assert.That(archive.Format, Is.EqualTo("BME3"));
         Assert.That(archive.ContainsGameplay(SHA256.HashData(first)), Is.True);
         Assert.That(archive.ContainsGameplay(SHA256.HashData(second)), Is.True);
@@ -141,10 +186,10 @@ public sealed class ContentIndexTests
     [Test]
     public void LegacyArchiveMagicAndOldWalRejectedWithoutModifyingFiles()
     {
-        // Legacy BME2 magic is rejected directly by BmeV2Archive (no MD5 compatibility layer).
+        // Legacy BME2 magic is rejected directly by BeatmapArchive (no MD5 compatibility layer).
         var raw = Map(100, "1000.5");
         var key = MD5.HashData(raw);
-        var payload = BmeV2Archive.CompressRawPayload(raw, BmeBackend.Zstd, 3);
+        var payload = BeatmapArchive.CompressRawPayload(raw, BmeBackend.Zstd, 3);
         using (var w = new BinaryWriter(File.Create(Bundle)))
         {
             w.Write("BME2"u8);
@@ -158,7 +203,7 @@ public sealed class ContentIndexTests
             w.Write(payload.Length);
             w.Write(payload);
         }
-        Assert.Throws<InvalidDataException>(() => { using var _ = new BmeV2Archive(Bundle); });
+        Assert.Throws<InvalidDataException>(() => { using var _ = new BeatmapArchive(Bundle); });
         using (var store = BeatmapStore.OpenOrCreate(StoreDir))
             Assert.Throws<InvalidDataException>(() => store.ImportBaseShard(Bundle, moveFile: true));
         Assert.That(File.Exists(Bundle), Is.True);
@@ -240,24 +285,24 @@ public sealed class ContentIndexTests
             (SHA256.HashData(taikoRaw), taikoOrig),
             (SHA256.HashData(catchRaw), catchOrig),
         };
-        BmeV2Archive.Write(Bundle, entries, layout, BmeBackend.Brotli, quality: 5, keepConverts: true, groupCabac: groupCabac);
-        using var arch = new BmeV2Archive(Bundle);
+        BeatmapArchive.Write(Bundle, entries, layout, BmeBackend.Brotli, quality: 5, keepConverts: true, groupCabac: groupCabac);
+        using var arch = new BeatmapArchive(Bundle);
 
         foreach (var (key, orig) in entries)
         {
             Assert.That(arch.TryGetGameplay(key, out var dec), Is.True);
-            SoaV3Codec.Verify(orig, dec!, snap1e4: false, keepConverts: true);
+            BeatmapCodec.Verify(orig, dec!, snap1e4: false, keepConverts: true);
             byte[] retext = Encoding.UTF8.GetBytes(OsuParser.ToOsuText(dec!));
             var reparsed = OsuParser.Parse(retext, orig.BeatmapId, keepConverts: true);
-            SoaV3Codec.Verify(orig, reparsed.Mode == 0 ? BmeV2Archive.DecodeSingleMap(BmeV2Archive.EncodeSingleMap(reparsed, keepConverts: true)) : dec!, snap1e4: false, keepConverts: true);
+            BeatmapCodec.Verify(orig, reparsed.Mode == 0 ? BeatmapArchive.DecodeSingleMap(BeatmapArchive.EncodeSingleMap(reparsed, keepConverts: true)) : dec!, snap1e4: false, keepConverts: true);
             Assert.That(reparsed.IsRushCrafted, Is.EqualTo(orig.IsRushCrafted));
             Assert.That(reparsed.HitObjects.Select(o => (o.TypeFlags & 4) != 0),
                 Is.EqualTo(orig.HitObjects.Select(o => (o.TypeFlags & 4) != 0)));
         }
 
         // Single-map + BeatmapStore compaction round-trip
-        var single = BmeV2Archive.DecodeSingleMap(BmeV2Archive.EncodeSingleMap(stdOrig, keepConverts: true));
-        SoaV3Codec.Verify(stdOrig, single, keepConverts: true);
+        var single = BeatmapArchive.DecodeSingleMap(BeatmapArchive.EncodeSingleMap(stdOrig, keepConverts: true));
+        BeatmapCodec.Verify(stdOrig, single, keepConverts: true);
 
         using (var store = BeatmapStore.OpenOrCreate(StoreDir, Options))
         {
@@ -266,22 +311,22 @@ public sealed class ContentIndexTests
             store.FlushWalToShard();
             store.CompactAll();
             Assert.That(store.TryGetGameplay(SHA256.HashData(stdRaw), out var fromStore), Is.True);
-            SoaV3Codec.Verify(stdOrig, fromStore!, keepConverts: true);
+            BeatmapCodec.Verify(stdOrig, fromStore!, keepConverts: true);
         }
 
         // Core mode (keepConverts=false) still keeps IsRushCrafted in hdr flag bit, drops nc column.
         var stdCoreOrig = OsuParser.Parse(stdRaw, 1, keepConverts: false);
-        var stdCoreDec = BmeV2Archive.DecodeSingleMap(BmeV2Archive.EncodeSingleMap(stdCoreOrig, keepConverts: false));
-        SoaV3Codec.Verify(stdCoreOrig, stdCoreDec, keepConverts: false);
+        var stdCoreDec = BeatmapArchive.DecodeSingleMap(BeatmapArchive.EncodeSingleMap(stdCoreOrig, keepConverts: false));
+        BeatmapCodec.Verify(stdCoreOrig, stdCoreDec, keepConverts: false);
         Assert.That(stdCoreDec.IsRushCrafted, Is.True);
         Assert.That(stdCoreDec.HitObjects.All(o => !o.NewCombo), Is.True);
 
         // Verify catches IsRushCrafted and NewCombo mismatches.
         single.IsRushCrafted = false;
-        Assert.Throws<InvalidDataException>(() => SoaV3Codec.Verify(stdOrig, single, keepConverts: true));
+        Assert.Throws<InvalidDataException>(() => BeatmapCodec.Verify(stdOrig, single, keepConverts: true));
         single.IsRushCrafted = true;
         single.HitObjects[0].NewCombo = false;
-        Assert.Throws<InvalidDataException>(() => SoaV3Codec.Verify(stdOrig, single, keepConverts: true));
+        Assert.Throws<InvalidDataException>(() => BeatmapCodec.Verify(stdOrig, single, keepConverts: true));
     }
 
     [Test]
@@ -289,10 +334,10 @@ public sealed class ContentIndexTests
     {
         var raw = Map(100);
         Assert.Throws<ArgumentException>(() =>
-            BmeV2Archive.Write(Bundle, [(new byte[16], OsuParser.Parse(raw))]));
+            BeatmapArchive.Write(Bundle, [(new byte[16], OsuParser.Parse(raw))]));
         Assert.That(File.Exists(Bundle), Is.False);
         Assert.Throws<InvalidDataException>(() =>
-            BmeV2Archive.Write(Bundle, [(SHA256.HashData(raw), OsuParser.Parse(raw))],
+            BeatmapArchive.Write(Bundle, [(SHA256.HashData(raw), OsuParser.Parse(raw))],
                 aspireFallback: [(new byte[32], Map(200, "1000.5"))]));
         Assert.That(File.Exists(Bundle), Is.False);
     }

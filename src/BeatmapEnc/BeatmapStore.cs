@@ -132,12 +132,12 @@ public sealed class BeatmapStore : IDisposable
     {
         public string FileName { get; }
         public string FullPath { get; }
-        public BmeV2Archive Archive { get; }
+        public BeatmapArchive Archive { get; }
         public ShardHandle(string fileName, string fullPath)
         {
             FileName = fileName;
             FullPath = fullPath;
-            Archive = new BmeV2Archive(fullPath);
+            Archive = new BeatmapArchive(fullPath);
         }
         public void Dispose() => Archive.Dispose();
     }
@@ -253,7 +253,7 @@ public sealed class BeatmapStore : IDisposable
         if (!File.Exists(existingBmePath))
             throw new FileNotFoundException("Base BME3 archive not found.", existingBmePath);
         // Validate header before locking
-        using (var probe = new BmeV2Archive(existingBmePath))
+        using (var probe = new BeatmapArchive(existingBmePath))
         {
             if (_options.KeepConverts && !probe.KeepConverts)
                 throw new InvalidOperationException("Cannot import non-keep_converts archive into a keep_converts store.");
@@ -353,7 +353,7 @@ public sealed class BeatmapStore : IDisposable
                     return false;
                 }
                 byte[] payload = ReadWalPayload(we);
-                beatmap = BmeV2Archive.DecodeSingleMap(payload);
+                beatmap = BeatmapArchive.DecodeSingleMap(payload);
                 CachePut(key, beatmap);
                 return true;
             }
@@ -395,8 +395,8 @@ public sealed class BeatmapStore : IDisposable
                 }
                 byte[] payload = ReadWalPayload(we);
                 var backend = (we.Flags & FlagBrotli) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
-                rawOsu = BmeV2Archive.DecompressRawPayload(payload, backend);
-                BmeV2Archive.VerifyRawKey(sha256, rawOsu);
+                rawOsu = BeatmapArchive.DecompressRawPayload(payload, backend);
+                BeatmapArchive.VerifyRawKey(sha256, rawOsu);
                 return true;
             }
 
@@ -445,7 +445,7 @@ public sealed class BeatmapStore : IDisposable
         if (aspireReason != null)
         {
             flags |= FlagAspireRaw;
-            payload = BmeV2Archive.CompressRawPayload(rawOsu, _options.Backend, _options.Quality);
+            payload = BeatmapArchive.CompressRawPayload(rawOsu, _options.Backend, _options.Quality);
             mode = 255;
             keyCount = 0;
             setId = -1;
@@ -454,7 +454,7 @@ public sealed class BeatmapStore : IDisposable
         }
         else
         {
-            payload = BmeV2Archive.EncodeSingleMap(bm, _options.Backend, _options.Quality, _options.Snap1e4, _options.KeepConverts);
+            payload = BeatmapArchive.EncodeSingleMap(bm, _options.Backend, _options.Quality, _options.Snap1e4, _options.KeepConverts);
             mode = (byte)Math.Clamp(bm.Mode, 0, 254);
             keyCount = (byte)Math.Clamp(bm.KeyCount, 0, 255);
             setId = bm.BeatmapSetId;
@@ -515,12 +515,12 @@ public sealed class BeatmapStore : IDisposable
             if (aspire != null)
             {
                 flags |= FlagAspireRaw;
-                byte[] payload = BmeV2Archive.CompressRawPayload(raw, _options.Backend, _options.Quality);
+                byte[] payload = BeatmapArchive.CompressRawPayload(raw, _options.Backend, _options.Quality);
                 prepared[i] = (key, sha256Bytes, flags, 255, 0, -1, bidIn, payload, false);
             }
             else
             {
-                byte[] payload = BmeV2Archive.EncodeSingleMap(bm, _options.Backend, _options.Quality, _options.Snap1e4, _options.KeepConverts);
+                byte[] payload = BeatmapArchive.EncodeSingleMap(bm, _options.Backend, _options.Quality, _options.Snap1e4, _options.KeepConverts);
                 prepared[i] = (key, sha256Bytes, flags, (byte)Math.Clamp(bm.Mode, 0, 254), (byte)Math.Clamp(bm.KeyCount, 0, 255), bm.BeatmapSetId, bm.BeatmapId, payload, false);
             }
         });
@@ -590,7 +590,7 @@ public sealed class BeatmapStore : IDisposable
         _rwLock.EnterWriteLock();
         try
         {
-            var gpEntries = new List<BmeV2Archive.StreamEntry>();
+            var gpEntries = new List<BeatmapArchive.StreamEntry>();
             var aspEntries = new List<(byte[] Sha256, Func<byte[]> LoadRaw)>();
             var keepTombstones = new List<Sha256Key>();
             int droppedTombstones = 0;
@@ -620,14 +620,14 @@ public sealed class BeatmapStore : IDisposable
                 if ((we.Flags & FlagAspireRaw) != 0)
                 {
                     var backend = (we.Flags & FlagBrotli) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
-                    aspEntries.Add((sha256Bytes, () => BmeV2Archive.DecompressRawPayload(payloadCopy, backend)));
+                    aspEntries.Add((sha256Bytes, () => BeatmapArchive.DecompressRawPayload(payloadCopy, backend)));
                 }
                 else
                 {
                     int bid = we.Bid, setId = we.SetId;
-                    gpEntries.Add(new BmeV2Archive.StreamEntry(
+                    gpEntries.Add(new BeatmapArchive.StreamEntry(
                         sha256Bytes, we.Mode, we.KeyCount, setId, bid, orderIdx++,
-                        () => BmeV2Archive.DecodeSingleMap(payloadCopy).ToParsed(bid, setId)));
+                        () => BeatmapArchive.DecodeSingleMap(payloadCopy).ToParsed(bid, setId)));
                 }
             }
 
@@ -640,7 +640,7 @@ public sealed class BeatmapStore : IDisposable
 
             string shardName = $"shard_{_manifest.NextShardId:D6}.bme";
             string shardPath = Path.Combine(_shardsDir, shardName);
-            var stats = BmeV2Archive.WriteStreaming(
+            var stats = BeatmapArchive.WriteStreaming(
                 shardPath, gpEntries, aspEntries,
                 BmeLayout.GroupPcol, _options.Backend, _options.Quality, _options.GroupSize,
                 _options.Snap1e4, _options.KeepConverts, groupCabac: false);
@@ -674,7 +674,7 @@ public sealed class BeatmapStore : IDisposable
         {
             int inputShards = _shards.Count;
             var seen = new HashSet<Sha256Key>();
-            var gpEntries = new List<BmeV2Archive.StreamEntry>();
+            var gpEntries = new List<BeatmapArchive.StreamEntry>();
             var aspEntries = new List<(byte[] Sha256, Func<byte[]> LoadRaw)>();
             int tombstonesReclaimed = 0;
 
@@ -693,14 +693,14 @@ public sealed class BeatmapStore : IDisposable
                 if ((we.Flags & FlagAspireRaw) != 0)
                 {
                     var backend = (we.Flags & FlagBrotli) != 0 ? BmeBackend.Brotli : BmeBackend.Zstd;
-                    aspEntries.Add((sha256Bytes, () => BmeV2Archive.DecompressRawPayload(payloadCopy, backend)));
+                    aspEntries.Add((sha256Bytes, () => BeatmapArchive.DecompressRawPayload(payloadCopy, backend)));
                 }
                 else
                 {
                     int bid = we.Bid, setId = we.SetId;
-                    gpEntries.Add(new BmeV2Archive.StreamEntry(
+                    gpEntries.Add(new BeatmapArchive.StreamEntry(
                         sha256Bytes, we.Mode, we.KeyCount, setId, bid, sourceOrder++,
-                        () => BmeV2Archive.DecodeSingleMap(payloadCopy).ToParsed(bid, setId)));
+                        () => BeatmapArchive.DecodeSingleMap(payloadCopy).ToParsed(bid, setId)));
                 }
             }
 
@@ -730,7 +730,7 @@ public sealed class BeatmapStore : IDisposable
 
                     byte[] sha256Bytes = sha256Span.ToArray();
                     // Load the grouping metadata in parallel after collecting all live rows.
-                    gpEntries.Add(new BmeV2Archive.StreamEntry(
+                    gpEntries.Add(new BeatmapArchive.StreamEntry(
                         sha256Bytes, -1, 0, -1, 0, sourceOrder++,
                         () =>
                         {
@@ -785,7 +785,7 @@ public sealed class BeatmapStore : IDisposable
 
             string newShardName = $"shard_{_manifest.NextShardId:D6}.bme";
             string newShardPath = Path.Combine(_shardsDir, newShardName);
-            var stats = BmeV2Archive.WriteStreaming(
+            var stats = BeatmapArchive.WriteStreaming(
                 newShardPath, gpEntries, aspEntries,
                 BmeLayout.GroupPcol, _options.Backend, _options.Quality, _options.GroupSize,
                 _options.Snap1e4, _options.KeepConverts, groupCabac: false);

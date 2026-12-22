@@ -7,7 +7,11 @@
     <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="BeatmapEnc.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
     <EmbeddedResource Include="Data\ranked_prior_v3.br" LogicalName="BeatmapEnc.ranked_prior_v3.br" />
+    <EmbeddedResource Include="Data\rpf9_jxy_h64_L1_K4.br" LogicalName="BeatmapEnc.rpf9_jxy_h64_L1_K4.br" />
   </ItemGroup>
 </Project>

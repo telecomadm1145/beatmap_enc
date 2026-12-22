@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="1116" viewBox="0 0 520 1116" xml:lang="en" role="img">
+  <title>beatmap_enc Master Benchmark Scoreboard</title>
+  <rect x="0.5" y="0.5" width="519" height="1115" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <rect x="1" y="1" width="518" height="73" rx="11" fill="#161b22"/>
+  <line x1="1" y1="74" x2="519" y2="74" stroke="#30363d" stroke-width="1"/>
+  <text x="20" y="32" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="800" font-size="18.5" fill="#e6edf3">beatmap_enc Master Scoreboard</text>
+  <text x="20" y="54" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="12" fill="#8b949e">Windows x64 · .NET 10 Release · x64 &amp; ARM64 byte-identical</text>
+  <rect x="1" y="75" width="518" height="27" fill="#161b22"/>
+  <rect x="1" y="75" width="4" height="27" fill="#58a6ff"/>
+  <text x="18" y="93" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="11.8" fill="#58a6ff">CORPUS ARCHIVE &amp; LSM TIERED STORAGE</text>
+  <line x1="1" y1="102" x2="519" y2="102" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="102" width="518" height="84" fill="#58a6ff" opacity="0.06"/>
+  <rect x="1" y="110" width="3.5" height="68" rx="1.75" fill="#58a6ff"/>
+  <text x="20" y="124" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.5" fill="#e6edf3">BME3 Max-Density Archive</text>
+  <text x="500" y="124" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#58a6ff" text-anchor="end">279.98 MiB · 18.91×</text>
+  <text x="20" y="144" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">202,153 Ranked maps · −80.6% vs ZIP</text>
+  <text x="20" y="163" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>79.1 s (2,557/s)   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>Verify 43.3 s (4.67k/s)</text>
+  <text x="500" y="179" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">4-mode (0 px err) · + 81 raw fallbacks</text>
+  <line x1="1" y1="186" x2="519" y2="186" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="186" width="518" height="84" fill="#58a6ff" opacity="0.06"/>
+  <rect x="1" y="194" width="3.5" height="68" rx="1.75" fill="#58a6ff"/>
+  <text x="20" y="208" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.5" fill="#e6edf3">BME3 Production + Converts</text>
+  <text x="500" y="208" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#58a6ff" text-anchor="end">307.73 MiB · 17.21×</text>
+  <text x="20" y="228" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">202,153 Ranked maps · −78.7% vs ZIP</text>
+  <text x="20" y="247" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>151.6 s (1,334/s)   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>p50 325 µs · p95 957 µs</text>
+  <text x="500" y="263" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">0/3,000 convert diffs · + 81 raw fallbacks</text>
+  <line x1="1" y1="270" x2="519" y2="270" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="292" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.5" fill="#e6edf3">BME3 Dense Converts Archive</text>
+  <text x="500" y="292" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#e6edf3" text-anchor="end">49.42 MiB · 17.68×</text>
+  <text x="20" y="312" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">19,977 server-074 maps · −77.4% vs ZIP</text>
+  <text x="20" y="331" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>32.5 s (615/s)   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>p50 728 µs · p95 2.01 ms</text>
+  <text x="500" y="347" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">Full converts (0 px) · + 64 raw fallbacks</text>
+  <line x1="1" y1="354" x2="519" y2="354" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="354" width="518" height="84" fill="#58a6ff" opacity="0.06"/>
+  <rect x="1" y="362" width="3.5" height="68" rx="1.75" fill="#58a6ff"/>
+  <text x="20" y="376" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.5" fill="#e6edf3">BeatmapStore Live LSM</text>
+  <text x="500" y="376" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#58a6ff" text-anchor="end">357.93 MiB · 17.23×</text>
+  <text x="20" y="396" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">222,122 distinct SHA-256 · Minor compact 2,399/s</text>
+  <text x="20" y="415" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>WAL 1,210 maps/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>p50 342 µs · p95 925 µs</text>
+  <text x="500" y="431" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">CRC-32 torn-tail WAL · Tombstones + lock-free enc</text>
+  <line x1="1" y1="438" x2="519" y2="438" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="439" width="518" height="27" fill="#161b22"/>
+  <rect x="1" y="439" width="4" height="27" fill="#3fb950"/>
+  <text x="18" y="457" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="11.8" fill="#3fb950">STATELESS SINGLE-MAP BENCHMARK</text>
+  <line x1="1" y1="466" x2="519" y2="466" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="466" width="518" height="84" fill="#3fb950" opacity="0.06"/>
+  <rect x="1" y="474" width="3.5" height="68" rx="1.75" fill="#3fb950"/>
+  <text x="20" y="488" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.5" fill="#e6edf3">EncodeSingleMap (SOAv3)</text>
+  <text x="500" y="488" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#3fb950" text-anchor="end">1.50 MiB · 12.70×</text>
+  <text x="20" y="508" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">500 std beatmaps · −65.5% vs XZ</text>
+  <text x="20" y="527" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>1,032 maps/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>2,131 maps/s</text>
+  <text x="500" y="543" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">Gameplay + converts · 0 px max slider error</text>
+  <line x1="1" y1="550" x2="519" y2="550" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="572" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.5" fill="#e6edf3">XZ / LZMA2 (preset 6)</text>
+  <text x="500" y="572" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#e6edf3" text-anchor="end">4.34 MiB · 4.38×</text>
+  <text x="20" y="592" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">Same 500 std maps · Densest generic baseline</text>
+  <text x="20" y="611" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>114 maps/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>1,331 maps/s</text>
+  <text x="500" y="627" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">Full .osu byte-exact · Retains non-gameplay text</text>
+  <line x1="1" y1="634" x2="519" y2="634" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="656" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.5" fill="#e6edf3">Zstd 15 / Brotli 6 / DEFLATE</text>
+  <text x="500" y="656" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#e6edf3" text-anchor="end">4.72–5.35 MiB · 3.55–4.02×</text>
+  <text x="20" y="676" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">Same 500 std maps · Zstd 4.02× · Brotli 3.84×</text>
+  <text x="20" y="695" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>252 / 765 / 2,570 /s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>2,383 / 2,072 / 2,289 /s</text>
+  <text x="500" y="711" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">Full .osu byte-exact · Retains non-gameplay text</text>
+  <line x1="1" y1="718" x2="519" y2="718" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="719" width="518" height="27" fill="#161b22"/>
+  <rect x="1" y="719" width="4" height="27" fill="#f778ba"/>
+  <text x="18" y="737" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="11.8" fill="#f778ba">BIT-EXACT REPLAY FRAME COMPRESSION</text>
+  <line x1="1" y1="746" x2="519" y2="746" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="746" width="518" height="84" fill="#f778ba" opacity="0.06"/>
+  <rect x="1" y="754" width="3.5" height="68" rx="1.75" fill="#f778ba"/>
+  <text x="20" y="768" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.5" fill="#e6edf3">ReplayCodec · RPF9 (h64)</text>
+  <text x="500" y="768" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#f778ba" text-anchor="end">499.8 KiB · 12.98×</text>
+  <text x="20" y="788" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">40 std replays · −68.1% vs .osr · −72.7% XZ</text>
+  <text x="20" y="807" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>320,833 frames/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>690,075 frames/s</text>
+  <text x="500" y="823" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">100% BitEquals lossless · x64 &amp; ARM64 byte-identical</text>
+  <line x1="1" y1="830" x2="519" y2="830" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="852" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.5" fill="#e6edf3">Original / Re-encoded .osr</text>
+  <text x="500" y="852" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#e6edf3" text-anchor="end">1,566.3 KiB · 4.14×</text>
+  <text x="20" y="872" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">Same 40 std replays · 1.00× .osr stream baseline</text>
+  <text x="20" y="891" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>153,226 frames/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>1.78M orig / 1.84M re-enc</text>
+  <text x="500" y="907" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">100% BitEquals lossless · Preserves original seeds</text>
+  <line x1="1" y1="914" x2="519" y2="914" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="936" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.5" fill="#e6edf3">XZ 6 / Zstd 15 (binary frames)</text>
+  <text x="500" y="936" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#e6edf3" text-anchor="end">1.79 / 2.40 MiB · 3.55× / 2.65×</text>
+  <text x="20" y="956" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">Same 40 std replays · RPF9 770k/s in same run</text>
+  <text x="20" y="975" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>229k / 535k f/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>5.79M / 33.76M f/s</text>
+  <text x="500" y="991" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">100% BitEquals lossless · Prepacked binary input</text>
+  <line x1="1" y1="998" x2="519" y2="998" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="1020" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.5" fill="#e6edf3">RPF9 160-Replay &amp; Touch Device</text>
+  <text x="500" y="1020" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13" fill="#e6edf3" text-anchor="end">12.49 / 28.27 b/f · 3.16× / 1.80×</text>
+  <text x="20" y="1040" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.5" fill="#8b949e">160 std + 29 TD replays · vs .osr (39.5 / 50.9 b/f)</text>
+  <text x="20" y="1059" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.5" fill="#e6edf3"><tspan fill="#8b949e" font-weight="500">Enc: </tspan>h256 30k · TD 82k/s   |   <tspan fill="#8b949e" font-weight="500">Dec: </tspan>h256 46k · TD 1.12M/s</text>
+  <text x="500" y="1075" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="10.8" fill="#6e7681" text-anchor="end">100% BitEquals lossless · GLF32 active on 26/29 TD</text>
+  <line x1="1" y1="1082" x2="519" y2="1082" stroke="#21262d" stroke-width="1"/>
+  <text x="20" y="1104" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#8b949e">Note: Baselines vary by section; see README details.</text>
+</svg>

@@ -24,7 +24,7 @@ public static class CabacTables
         var t = new short[ProbScale];
         t[0] = -2176;
         for (int i = 1; i < ProbScale; i++)
-            t[i] = (short)Math.Clamp((int)Math.Round(Math.Log(i / (double)(ProbScale - i)) * 256.0), -2176, 2176);
+            t[i] = (short)Math.Clamp((int)Math.Round(DetMath.LogExact(i / (double)(ProbScale - i)) * 256.0), -2176, 2176);
         return t;
     }
 
@@ -34,7 +34,7 @@ public static class CabacTables
         for (int i = 0; i < ProbScale; i++)
         {
             double z = (i - 2048) / 256.0;
-            int p = (int)Math.Round(ProbScale / (1.0 + Math.Exp(-z)));
+            int p = (int)Math.Round(ProbScale / (1.0 + DetMath.ExpExact(-z)));
             t[i] = (ushort)Math.Clamp(p, 1, ProbScale - 1);
         }
         return t;

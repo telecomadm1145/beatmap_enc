@@ -1,0 +1,254 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="838" viewBox="0 0 1220 838" xml:lang="zh-CN" role="img">
+  <title>beatmap_enc 整体跑分总表</title>
+  <rect x="0.5" y="0.5" width="1219" height="837" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="1" y="1" width="1218" height="83" rx="11" fill="#f6f8fa"/>
+  <rect x="1" y="72" width="1218" height="12" fill="#f6f8fa"/>
+  <line x1="1" y1="84" x2="1219" y2="84" stroke="#d0d7de" stroke-width="1"/>
+  <text x="28" y="36" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="800" font-size="21" fill="#1f2328">beatmap_enc 整体实测跑分总表</text>
+  <text x="28" y="60" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="13" fill="#656d76">Windows x64 · Intel Core Ultra 7 255HX · .NET 10.0.12 Release · 单线程编解码（整库首遍扫描并行）· x64 与 ARM64 50/50 逐字节一致</text>
+  <rect x="1092.0" y="19" width="100.0" height="25" rx="12.5" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="1142.0" y="35.5" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="12" fill="#1a7f37" text-anchor="middle">p50 325 µs</text>
+  <rect x="953.6" y="19" width="130.4" height="25" rx="12.5" fill="#ffeff7" stroke="#ff80c8" stroke-width="1"/>
+  <text x="1018.8" y="35.5" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="12" fill="#bf3989" text-anchor="middle">12.33 b/f RPF9</text>
+  <rect x="822.8" y="19" width="122.8" height="25" rx="12.5" fill="#ddf4ff" stroke="#54aeff" stroke-width="1"/>
+  <text x="884.2" y="35.5" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="12" fill="#0969da" text-anchor="middle">18.91× Ranked</text>
+  <rect x="1" y="85" width="1218" height="33" fill="#ffffff"/>
+  <text x="28" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12.2" fill="#656d76">方案与配置</text>
+  <text x="340" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12.2" fill="#656d76">测试集与基线</text>
+  <text x="564" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12.2" fill="#656d76">输出 / 密度</text>
+  <text x="706" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12.2" fill="#656d76">压缩比 / 相对收益</text>
+  <text x="880" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12.2" fill="#656d76">编码 / 解码速度</text>
+  <text x="1068" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12.2" fill="#656d76">保真与校验</text>
+  <line x1="328" y1="92" x2="328" y2="110" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="552" y1="92" x2="552" y2="110" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="694" y1="92" x2="694" y2="110" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="868" y1="92" x2="868" y2="110" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="1056" y1="92" x2="1056" y2="110" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="1" y1="118" x2="1219" y2="118" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="1" y="119" width="1218" height="29" fill="#f6f8fa"/>
+  <rect x="1" y="119" width="4" height="29" fill="#0969da"/>
+  <text x="24" y="138" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12" fill="#0969da">整库归档与 LSM 分层存储（BME3 · 32 字节 SHA-256 索引）</text>
+  <line x1="1" y1="148" x2="1219" y2="148" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="148" width="1218" height="54" fill="#0969da" opacity="0.035"/>
+  <rect x="1" y="156" width="3.5" height="38" rx="1.75" fill="#0969da"/>
+  <line x1="328" y1="158" x2="328" y2="192" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="158" x2="552" y2="192" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="158" x2="694" y2="192" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="158" x2="868" y2="192" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="158" x2="1056" y2="192" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="170" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.2" fill="#1f2328">BME3 极致密度归档</text>
+  <text x="28" y="189" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">GroupPcol · Brotli-11 · grp=256</text>
+  <text x="340" y="170" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">202,153 张 Ranked</text>
+  <text x="340" y="189" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">原文 5,295.5 MiB · ZIP 1,443.3 MiB</text>
+  <text x="564" y="170" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#0969da">279.98 MiB</text>
+  <text x="564" y="189" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">1,452 B/张</text>
+  <rect x="706" y="155" width="66.0" height="20" rx="10" fill="#ddf4ff" stroke="#54aeff" stroke-width="1"/>
+  <text x="739.0" y="169" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="11.8" fill="#0969da" text-anchor="middle">18.91×</text>
+  <text x="706" y="189" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">比 ZIP 小 80.6%</text>
+  <text x="880" y="170" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>79.1 s (2,557 张/s)</text>
+  <text x="880" y="189" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#0969da"><tspan fill="#656d76" font-weight="500">解码 </tspan>校验 43.3 s (4.67k/s)</text>
+  <text x="1068" y="170" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">四模式玩法 (0 px)</text>
+  <text x="1068" y="189" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">+ 81 张原文回退</text>
+  <line x1="1" y1="202" x2="1219" y2="202" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="202" width="1218" height="54" fill="#0969da" opacity="0.035"/>
+  <rect x="1" y="210" width="3.5" height="38" rx="1.75" fill="#0969da"/>
+  <line x1="328" y1="212" x2="328" y2="246" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="212" x2="552" y2="246" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="212" x2="694" y2="246" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="212" x2="868" y2="246" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="212" x2="1056" y2="246" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="224" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.2" fill="#1f2328">BME3 生产转换归档</text>
+  <text x="28" y="243" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">GroupPcol · Zstd-15 · grp=64 · keepConverts</text>
+  <text x="340" y="224" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">202,153 张 Ranked</text>
+  <text x="340" y="243" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">原文 5,295.5 MiB · 内存 610 MiB</text>
+  <text x="564" y="224" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#0969da">307.73 MiB</text>
+  <text x="564" y="243" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">1,596 B/张</text>
+  <rect x="706" y="209" width="66.0" height="20" rx="10" fill="#ddf4ff" stroke="#54aeff" stroke-width="1"/>
+  <text x="739.0" y="223" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="11.8" fill="#0969da" text-anchor="middle">17.21×</text>
+  <text x="706" y="243" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">比 ZIP 小 78.7%</text>
+  <text x="880" y="224" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>151.6 s (1,334 张/s)</text>
+  <text x="880" y="243" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#0969da"><tspan fill="#656d76" font-weight="500">解码 </tspan>p50 325 µs · p95 957 µs</text>
+  <text x="1068" y="224" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">0/3,000 转换差异</text>
+  <text x="1068" y="243" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">+ 81 张原文回退</text>
+  <line x1="1" y1="256" x2="1219" y2="256" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="328" y1="266" x2="328" y2="300" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="266" x2="552" y2="300" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="266" x2="694" y2="300" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="266" x2="868" y2="300" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="266" x2="1056" y2="300" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="278" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.2" fill="#1f2328">BME3 高密度转换归档</text>
+  <text x="28" y="297" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">GroupPcol · Brotli-11 · grp=64 · keepConverts</text>
+  <text x="340" y="278" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">19,977 张 server-074</text>
+  <text x="340" y="297" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">原文 873.8 MiB · ZIP 218.2 MiB</text>
+  <text x="564" y="278" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1f2328">49.42 MiB</text>
+  <text x="564" y="297" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">2,594 B/张</text>
+  <text x="706" y="278" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="600" font-size="12.8" fill="#1f2328">17.68×</text>
+  <text x="706" y="297" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">比 ZIP 小 77.4%</text>
+  <text x="880" y="278" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>32.5 s (615 张/s)</text>
+  <text x="880" y="297" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#656d76"><tspan fill="#656d76" font-weight="500">解码 </tspan>p50 728 µs · p95 2.01 ms</text>
+  <text x="1068" y="278" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">全模式转换保真</text>
+  <text x="1068" y="297" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">+ 64 张原文回退</text>
+  <line x1="1" y1="310" x2="1219" y2="310" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="310" width="1218" height="54" fill="#0969da" opacity="0.035"/>
+  <rect x="1" y="318" width="3.5" height="38" rx="1.75" fill="#0969da"/>
+  <line x1="328" y1="320" x2="328" y2="354" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="320" x2="552" y2="354" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="320" x2="694" y2="354" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="320" x2="868" y2="354" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="320" x2="1056" y2="354" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="332" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.2" fill="#1f2328">BeatmapStore 分层读写库</text>
+  <text x="28" y="351" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">L1 BME3 ×2 + L0 BMW2 · Zstd-15 · KeepConverts</text>
+  <text x="340" y="332" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">222,122 个唯一 SHA-256</text>
+  <text x="340" y="351" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">约 6.02 GiB 原文 (Ranked + 074)</text>
+  <text x="564" y="332" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#0969da">357.93 MiB</text>
+  <text x="564" y="351" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">冷启动 0.180 s</text>
+  <rect x="706" y="317" width="66.0" height="20" rx="10" fill="#ddf4ff" stroke="#54aeff" stroke-width="1"/>
+  <text x="739.0" y="331" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="11.8" fill="#0969da" text-anchor="middle">17.23×</text>
+  <text x="706" y="351" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">Minor 合并 2,399 张/s</text>
+  <text x="880" y="332" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>WAL 1,210 张/s</text>
+  <text x="880" y="351" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#0969da"><tspan fill="#656d76" font-weight="500">解码 </tspan>p50 342 µs · p95 925 µs</text>
+  <text x="1068" y="332" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">CRC-32 截尾恢复</text>
+  <text x="1068" y="351" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">墓碑与并发读锁分离</text>
+  <line x1="1" y1="364" x2="1219" y2="364" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="365" width="1218" height="29" fill="#f6f8fa"/>
+  <rect x="1" y="365" width="4" height="29" fill="#1a7f37"/>
+  <text x="24" y="384" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12" fill="#1a7f37">无状态单图编解码对照（500 张标准谱面 · 19,914,688 B 原文 · 372,672 物件）</text>
+  <line x1="1" y1="394" x2="1219" y2="394" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="394" width="1218" height="54" fill="#1a7f37" opacity="0.035"/>
+  <rect x="1" y="402" width="3.5" height="38" rx="1.75" fill="#1a7f37"/>
+  <line x1="328" y1="404" x2="328" y2="438" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="404" x2="552" y2="438" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="404" x2="694" y2="438" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="404" x2="868" y2="438" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="404" x2="1056" y2="438" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="416" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.2" fill="#1f2328">EncodeSingleMap 单图直编</text>
+  <text x="28" y="435" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">内置 12.8 KiB 先验 (0 B 头) · Zstd-15 · keepConverts</text>
+  <text x="340" y="416" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">500 张标准谱面</text>
+  <text x="340" y="435" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">18.99 MiB 原文 (39.8 KiB/张)</text>
+  <text x="564" y="416" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1a7f37">1.50 MiB</text>
+  <text x="564" y="435" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">3.06 KiB/张</text>
+  <rect x="706" y="401" width="66.0" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="739.0" y="415" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="11.8" fill="#1a7f37" text-anchor="middle">12.70×</text>
+  <text x="706" y="435" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">比 XZ 小 65.5%</text>
+  <text x="880" y="416" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>1,032 张/s</text>
+  <text x="880" y="435" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#1a7f37"><tspan fill="#656d76" font-weight="500">解码 </tspan>2,131 张/s</text>
+  <text x="1068" y="416" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">玩法 + 全模式转换</text>
+  <text x="1068" y="435" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">滑条最大误差 0 px</text>
+  <line x1="1" y1="448" x2="1219" y2="448" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="328" y1="458" x2="328" y2="492" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="458" x2="552" y2="492" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="458" x2="694" y2="492" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="458" x2="868" y2="492" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="458" x2="1056" y2="492" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="470" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.2" fill="#1f2328">XZ / LZMA2 (preset 6)</text>
+  <text x="28" y="489" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">liblzma 5.8.3 · CRC-32 · 解码含 OsuParser</text>
+  <text x="340" y="470" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">同批 500 张标准谱面</text>
+  <text x="340" y="489" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">单文件独立压缩 (无固实分组)</text>
+  <text x="564" y="470" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1f2328">4.34 MiB</text>
+  <text x="564" y="489" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">8.88 KiB/张</text>
+  <text x="706" y="470" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="600" font-size="12.8" fill="#1f2328">4.38×</text>
+  <text x="706" y="489" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">通用压缩最高密度基线</text>
+  <text x="880" y="470" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>114 张/s</text>
+  <text x="880" y="489" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#656d76"><tspan fill="#656d76" font-weight="500">解码 </tspan>1,331 张/s</text>
+  <text x="1068" y="470" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">原始 .osu 字节无损</text>
+  <text x="1068" y="489" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">保留非玩法文本段</text>
+  <line x1="1" y1="502" x2="1219" y2="502" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="328" y1="512" x2="328" y2="546" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="512" x2="552" y2="546" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="512" x2="694" y2="546" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="512" x2="868" y2="546" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="512" x2="1056" y2="546" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="524" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.2" fill="#1f2328">Zstd 15 / Brotli 6 / DEFLATE</text>
+  <text x="28" y="543" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">ZstdSharp 0.8.6 · .NET 10 Brotli &amp; Deflate</text>
+  <text x="340" y="524" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">同批 500 张标准谱面</text>
+  <text x="340" y="543" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">单文件压缩 + 解码含文本解析</text>
+  <text x="564" y="524" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1f2328">4.72–5.35 MiB</text>
+  <text x="564" y="543" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">9.67–10.95 KiB/张</text>
+  <text x="706" y="524" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="600" font-size="12.8" fill="#1f2328">3.55–4.02×</text>
+  <text x="706" y="543" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">Zstd 4.02× · Brotli 3.84×</text>
+  <text x="880" y="524" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>252 / 765 / 2,570 /s</text>
+  <text x="880" y="543" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#656d76"><tspan fill="#656d76" font-weight="500">解码 </tspan>2,383 / 2,072 / 2,289 /s</text>
+  <text x="1068" y="524" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">原始 .osu 字节无损</text>
+  <text x="1068" y="543" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">保留非玩法文本段</text>
+  <line x1="1" y1="556" x2="1219" y2="556" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="557" width="1218" height="29" fill="#f6f8fa"/>
+  <rect x="1" y="557" width="4" height="29" fill="#bf3989"/>
+  <text x="24" y="576" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="12" fill="#bf3989">回放帧流逐位无损压缩（RPF9 vs .osr LZMA &amp; 通用编码器 · 100% BitEquals）</text>
+  <line x1="1" y1="586" x2="1219" y2="586" stroke="#eaeef2" stroke-width="1"/>
+  <rect x="1" y="586" width="1218" height="54" fill="#bf3989" opacity="0.035"/>
+  <rect x="1" y="594" width="3.5" height="38" rx="1.75" fill="#bf3989"/>
+  <line x1="328" y1="596" x2="328" y2="630" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="596" x2="552" y2="630" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="596" x2="694" y2="630" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="596" x2="868" y2="630" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="596" x2="1056" y2="630" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="608" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="700" font-size="13.2" fill="#1f2328">ReplayCodec · RPF9 (h64)</text>
+  <text x="28" y="627" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">内置 27.1 KiB GRU + PAQ-v3 + FFT/仿射</text>
+  <text x="340" y="608" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">40 条标准回放</text>
+  <text x="340" y="627" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">332,143 帧 · 二进制 6.34 MiB</text>
+  <text x="564" y="608" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#bf3989">499.8 KiB</text>
+  <text x="564" y="627" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">12.33 bit/帧</text>
+  <rect x="706" y="593" width="66.0" height="20" rx="10" fill="#ffeff7" stroke="#ff80c8" stroke-width="1"/>
+  <text x="739.0" y="607" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="11.8" fill="#bf3989" text-anchor="middle">12.98×</text>
+  <text x="706" y="627" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">比 .osr 小 68.1% · XZ −72.7%</text>
+  <text x="880" y="608" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>320,833 帧/s</text>
+  <text x="880" y="627" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#bf3989"><tspan fill="#656d76" font-weight="500">解码 </tspan>690,075 帧/s</text>
+  <text x="1068" y="608" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">100% BitEquals 无损</text>
+  <text x="1068" y="627" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">x64 与 ARM64 逐字节一致</text>
+  <line x1="1" y1="640" x2="1219" y2="640" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="328" y1="650" x2="328" y2="684" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="650" x2="552" y2="684" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="650" x2="694" y2="684" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="650" x2="868" y2="684" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="650" x2="1056" y2="684" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="662" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.2" fill="#1f2328">原始 / 重编码 .osr (LZMA)</text>
+  <text x="28" y="681" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">差分时间 ASCII + LZMA (2 MiB 字典, fb=255)</text>
+  <text x="340" y="662" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">同批 40 条标准回放</text>
+  <text x="340" y="681" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">六轮成对交替 (SharpCompress)</text>
+  <text x="564" y="662" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1f2328">1,566.3 KiB</text>
+  <text x="564" y="681" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">38.63 bit/帧</text>
+  <text x="706" y="662" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="600" font-size="12.8" fill="#1f2328">4.14×</text>
+  <text x="706" y="681" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">1.00× .osr 帧流基线</text>
+  <text x="880" y="662" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>153,226 帧/s</text>
+  <text x="880" y="681" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#656d76"><tspan fill="#656d76" font-weight="500">解码 </tspan>1.78M 原件 / 1.84M 重编</text>
+  <text x="1068" y="662" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">100% BitEquals 无损</text>
+  <text x="1068" y="681" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">保留原始随机种子</text>
+  <line x1="1" y1="694" x2="1219" y2="694" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="328" y1="704" x2="328" y2="738" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="704" x2="552" y2="738" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="704" x2="694" y2="738" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="704" x2="868" y2="738" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="704" x2="1056" y2="738" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="716" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.2" fill="#1f2328">XZ 6 / Zstd 15 (二进制帧)</text>
+  <text x="28" y="735" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">预打包 20 B &lt;dffI 二进制帧直接压缩</text>
+  <text x="340" y="716" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">同批 40 条标准回放</text>
+  <text x="340" y="735" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">6,643,060 B 输入 (三轮对照)</text>
+  <text x="564" y="716" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1f2328">1.79 / 2.40 MiB</text>
+  <text x="564" y="735" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">45.1 / 60.5 bit/帧</text>
+  <text x="706" y="716" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="600" font-size="12.8" fill="#1f2328">3.55× / 2.65×</text>
+  <text x="706" y="735" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">同轮 RPF9 解码 770k/s</text>
+  <text x="880" y="716" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>229k / 535k 帧/s</text>
+  <text x="880" y="735" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#656d76"><tspan fill="#656d76" font-weight="500">解码 </tspan>5.79M / 33.76M 帧/s</text>
+  <text x="1068" y="716" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">100% BitEquals 无损</text>
+  <text x="1068" y="735" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">不含 .osr 文本拆装</text>
+  <line x1="1" y1="748" x2="1219" y2="748" stroke="#eaeef2" stroke-width="1"/>
+  <line x1="328" y1="758" x2="328" y2="792" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="552" y1="758" x2="552" y2="792" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="694" y1="758" x2="694" y2="792" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="868" y1="758" x2="868" y2="792" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <line x1="1056" y1="758" x2="1056" y2="792" stroke="#eaeef2" stroke-width="1" opacity="0.65"/>
+  <text x="28" y="770" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="13.2" fill="#1f2328">RPF9 扩展语料 &amp; 触屏 (TD)</text>
+  <text x="28" y="789" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="500" font-size="11" fill="#656d76">外挂 h256 (617 KiB) · TD GLF32-v2 无网格</text>
+  <text x="340" y="770" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12.8" fill="#1f2328">160 条 std + 29 条 TD</text>
+  <text x="340" y="789" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.2" fill="#656d76">1.51M 帧 std + 427k 帧 TD</text>
+  <text x="564" y="770" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="700" font-size="13.2" fill="#1f2328">12.49 / 28.27 b/f</text>
+  <text x="564" y="789" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">默认 h64: 12.95 b/f</text>
+  <text x="706" y="770" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' font-weight="600" font-size="12.8" fill="#1f2328">3.16× / 1.80×</text>
+  <text x="706" y="789" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="500" font-size="11.2" fill="#656d76">对比 .osr (39.5 / 50.9 b/f)</text>
+  <text x="880" y="770" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="12" fill="#1f2328"><tspan fill="#656d76" font-weight="500">编码 </tspan>h256 30k · TD 82k/s</text>
+  <text x="880" y="789" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.8" fill="#656d76"><tspan fill="#656d76" font-weight="500">解码 </tspan>h256 46k · TD 1.12M/s</text>
+  <text x="1068" y="770" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="600" font-size="11.6" fill="#1f2328">100% BitEquals 无损</text>
+  <text x="1068" y="789" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11" fill="#656d76">GLF32 命中 26/29 条 TD</text>
+  <line x1="1" y1="802" x2="1219" y2="802" stroke="#eaeef2" stroke-width="1"/>
+  <text x="28" y="825" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "Microsoft YaHei", "PingFang SC", sans-serif' font-weight="400" font-size="11.5" fill="#656d76">注：各测试集与基线分母不同（整库归档含 32B SHA-256 索引与回退原文；单图与回放耗时均排除磁盘 I/O，体积不含内置共享先验 12.84 KiB / 27.1 KiB），请勿跨组直接外推。</text>
+</svg>
